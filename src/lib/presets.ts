@@ -34,7 +34,22 @@ export const WEALTH_KEYWORDS = [
   'nbfc', 'fintech', 'lender', 'deposit',
 ]
 
+/** Daily market-tick stories: useful for investors, noise for a business-and-ideas feed. */
+export const MARKET_TICK = ['sensex', 'nifty', 'mcap', 'market cap', 'share price', 'shares', 'stock price', 'stocks', 'smallcap', 'midcap', 'fii', 'fpi', 'dii']
+/** Grim or tabloid stories that slip into business/tech sections. */
+export const GRIM = ['killed', 'dead', 'death', 'dies', 'died', 'murder', 'suicide', 'rape', 'arrested', 'accident', 'attack']
+
 export const PRESETS: Record<string, Preset> = {
+  ideas: {
+    label: 'Business, ideas & curiosity',
+    description: 'How companies, founders and technology work: business moves, startups, AI, science and explainers. Leaves out daily stock-market ticks, politics, entertainment, sports and crime.',
+    categories: ['business', 'startup', 'technology', 'science', 'explainers'],
+    filters: {
+      exclude: ['politics', 'entertainment', 'sports', 'cricket', 'crime', 'celebrities', 'fashion', 'hatke'],
+      excludeKeywords: [...MARKET_TICK, ...GRIM],
+      dedupe: true,
+    },
+  },
   wealth: {
     label: 'Wealth creation',
     description: 'Markets, investing, personal finance, economy and money-moving business news. No politics/entertainment/sports noise.',
