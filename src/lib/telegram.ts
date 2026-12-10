@@ -57,7 +57,7 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     silent: bool(env.TELEGRAM_SILENT, false),
     format: {
       hashtags: bool(env.TELEGRAM_HASHTAGS, true),
-      subtitle: bool(env.TELEGRAM_SUBTITLE, false),
+      subtitle: bool(env.TELEGRAM_SUBTITLE, true),
       footer: env.TELEGRAM_FOOTER || undefined,
     },
   }

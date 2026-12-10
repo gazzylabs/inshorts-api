@@ -11,6 +11,7 @@ export interface RawNewsObj {
   source_name?: string
   title?: string
   bottom_headline?: string
+  bottom_text?: string
   important?: boolean
   image_url?: string
   gallery_image_urls?: string[]

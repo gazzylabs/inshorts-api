@@ -21,7 +21,8 @@ export function normalize(raw: RawNewsObj, lang: Lang): Article {
     id: raw.hash_id,
     slug,
     title: (raw.title ?? '').trim(),
-    subtitle: nonEmpty(raw.bottom_headline),
+    // Inshorts' extra line under each card: "<bottom_text>: <bottom_headline>" (a follow-up fact, quote or related teaser).
+    subtitle: nonEmpty([nonEmpty(raw.bottom_text?.replace(/^\s*(tap|click|swipe)\b.*$/i, '')), nonEmpty(raw.bottom_headline)].filter(Boolean).join(': ')),
     content: (raw.content ?? '').trim(),
     author: nonEmpty(raw.author_name),
     source: { name: nonEmpty(raw.source_name), url: cleanUrl(raw.source_url) },

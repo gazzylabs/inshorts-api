@@ -52,7 +52,7 @@ export function toJsonFeed(opts: { title: string; selfUrl: string; articles: Art
 export interface TelegramOptions {
   hashtags?: boolean
   footer?: string
-  /** Include the subtitle line under the title. */
+  /** Include Inshorts' extra context line (default true). */
   subtitle?: boolean
 }
 
@@ -63,7 +63,8 @@ const hashtag = (s: string) => '#' + s.replace(/[^\p{L}\p{N}]+/gu, '_').replace(
  * so the body is trimmed to fit while keeping title, source and footer intact.
  */
 export function toTelegramHtml(a: Article, opts: TelegramOptions = {}, maxLen = 1024): string {
-  const head = `<b>${escapeTg(a.title)}</b>` + (opts.subtitle && a.subtitle ? `\n<i>${escapeTg(a.subtitle)}</i>` : '')
+  const head = `<b>${escapeTg(a.title)}</b>`
+  const extra = opts.subtitle !== false && a.subtitle ? `💡 <i>${escapeTg(a.subtitle)}</i>` : ''
   const tags =
     opts.hashtags !== false
       ? [...new Set([...a.categories, ...a.tags])].slice(0, 3).map(hashtag).filter((t) => t.length > 1).join(' ')
@@ -73,21 +74,20 @@ export function toTelegramHtml(a: Article, opts: TelegramOptions = {}, maxLen = 
     : a.source.name
       ? `📰 ${escapeTg(a.source.name)}`
       : ''
-  const tail = [[src, tags].filter(Boolean).join('  '), opts.footer ?? ''].filter(Boolean).join('\n')
+  const tail = [src, tags, opts.footer ?? ''].filter(Boolean).join('\n')
 
   // Telegram counts visible characters, not markup; approximate by stripping tags.
   const visible = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, '_').length
-  const budget = maxLen - visible(head) - visible(tail) - 6
+  const budget = maxLen - visible(head) - visible(extra) - visible(tail) - 8
   let body = a.content
   if (body.length > budget) body = body.slice(0, Math.max(0, budget - 1)).replace(/\s+\S*$/, '') + '…'
-  return [head, escapeTg(body), tail].filter(Boolean).join('\n\n')
+  return [head, escapeTg(body), extra, tail].filter(Boolean).join('\n\n')
 }
 
 export function telegramPayload(a: Article, opts: TelegramOptions = {}) {
-  const buttons = [
-    ...(a.source.url ? [{ text: '📖 Read full story', url: a.source.url }] : []),
-    ...(a.inshortsUrl ? [{ text: 'Inshorts', url: a.inshortsUrl }] : []),
-  ]
+  // One button: the original publisher's story, or the Inshorts page when there is no source link.
+  const readUrl = a.source.url ?? a.inshortsUrl
+  const buttons = readUrl ? [{ text: '📖 Read full story', url: readUrl }] : []
   return {
     photo: a.imageUrl,
     caption: toTelegramHtml(a, opts, 1024),

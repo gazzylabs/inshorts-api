@@ -126,7 +126,7 @@ function render(c: Context, f: Format, title: string, articles: Article[], json:
   if (f === 'csv')
     return c.body(toCsv(articles), 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'inline; filename="news.csv"' })
   if (f === 'telegram') {
-    const opts = { hashtags: c.req.query('hashtags') !== 'false', footer: c.req.query('footer') || undefined, subtitle: truthy(c.req.query('subtitle')) }
+    const opts = { hashtags: c.req.query('hashtags') !== 'false', footer: c.req.query('footer') || undefined, subtitle: c.req.query('subtitle') !== 'false' }
     return c.json({ success: true, data: { messages: articles.map((a) => ({ id: a.id, ...telegramPayload(a, opts) })) } })
   }
   const fields = list(c, 'fields')
