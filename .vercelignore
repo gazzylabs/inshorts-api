@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.telegram-state.json
+logs
+.playwright-mcp
+node_modules
+scripts/run-telegram.cmd
+scripts/run-telegram-hidden.vbs

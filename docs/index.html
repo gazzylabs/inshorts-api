@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inshorts News API — free 60-word news for any app, site or bot</title>
+<meta name="description" content="Free, open news API: latest, category, topic and filtered 60-word news as JSON, RSS, CSV or chat-ready messages. Build a request below and copy it into any app, website, spreadsheet or bot." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232B50E0'/%3E%3Cpath d='M8 10h16M8 16h16M8 22h10' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+</head>
+<body>
+<a class="skip" href="#builder">Skip to the request builder</a>
+
+<header class="top">
+  <a class="brand" href="./">Inshorts News API</a>
+  <nav aria-label="Main">
+    <a href="#recipes">Use it anywhere</a>
+    <a href="#filters">Filters</a>
+    <a href="#endpoints">Endpoints</a>
+    <a href="reference.html">API reference</a>
+    <a href="https://github.com/gazzylabs/inshorts-api">GitHub</a>
+  </nav>
+  <span class="status" id="status" aria-live="polite"><span class="dot"></span><span id="status-text">Checking API…</span></span>
+</header>
+
+<main>
+  <section class="hero" aria-labelledby="hero-title">
+    <h1 id="hero-title">News in 60 words, from one URL.</h1>
+    <p class="lede">A free, open API for short news. Pick what you want below; the URL updates as you go. Paste it into a website, app, spreadsheet, RSS reader, automation tool or bot. No sign-up, no key.</p>
+
+    <div class="request" id="request">
+      <span class="verb">GET</span>
+      <code id="url" class="url" tabindex="0" aria-label="Request URL"></code>
+      <div class="request-actions">
+        <button type="button" id="copy" class="btn">Copy URL</button>
+        <a id="open" class="btn btn-ghost" target="_blank" rel="noopener">Open</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="builder" id="builder" aria-label="Request builder">
+    <form id="form" class="controls" autocomplete="off">
+      <fieldset>
+        <legend>Start from</legend>
+        <div class="chips" id="presets" role="radiogroup" aria-label="Preset"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Categories <span class="hint">pick one or more</span></legend>
+        <div class="chips" id="categories" aria-label="Categories"></div>
+      </fieldset>
+
+      <label class="field">
+        <span>Must mention any of</span>
+        <input name="keywords" placeholder="sensex, ipo, mutual fund" />
+      </label>
+      <label class="field">
+        <span>Leave out stories mentioning</span>
+        <input name="exclude_keywords" placeholder="crypto, betting" />
+      </label>
+      <label class="field">
+        <span>Leave out categories</span>
+        <input name="exclude" placeholder="politics, entertainment, sports" />
+      </label>
+      <label class="field">
+        <span>Only these publishers</span>
+        <input name="sources" placeholder="Moneycontrol, Reuters, Livemint" />
+      </label>
+
+      <div class="row">
+        <label class="field">
+          <span>From the last</span>
+          <select name="hours">
+            <option value="">any time</option>
+            <option value="1">1 hour</option>
+            <option value="3">3 hours</option>
+            <option value="6">6 hours</option>
+            <option value="24">24 hours</option>
+            <option value="72">3 days</option>
+            <option value="168">7 days</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Sort</span>
+          <select name="sort">
+            <option value="">newest first</option>
+            <option value="popular">most popular</option>
+            <option value="oldest">oldest first</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="field">
+          <span>Language</span>
+          <select name="lang"><option value="">English</option><option value="hi">Hindi</option></select>
+        </label>
+        <label class="field">
+          <span>Stories</span>
+          <select name="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select>
+        </label>
+      </div>
+
+      <div class="checks">
+        <label><input type="checkbox" name="has_image" /> Only with a photo</label>
+        <label><input type="checkbox" name="important" /> Only important</label>
+        <label><input type="checkbox" name="dedupe" /> Merge duplicate stories</label>
+      </div>
+
+      <fieldset>
+        <legend>Get it as</legend>
+        <div class="chips" id="formats" role="radiogroup" aria-label="Format"></div>
+      </fieldset>
+
+      <button type="button" class="link-btn" id="reset">Reset everything</button>
+    </form>
+
+    <div class="results" aria-live="polite" aria-busy="false" id="results-wrap">
+      <div class="results-head">
+        <p id="summary">Loading the latest stories…</p>
+      </div>
+      <ol class="stories" id="stories"></ol>
+      <pre class="raw" id="raw" hidden></pre>
+    </div>
+  </section>
+
+  <section class="recipes" id="recipes" aria-labelledby="recipes-title">
+    <h2 id="recipes-title">Use it anywhere</h2>
+    <p class="section-lede">Every recipe uses the URL you built above, so you can copy and go.</p>
+    <div class="tabs" role="tablist" aria-label="Where to use it" id="tabs"></div>
+    <div class="tab-panel" id="panel" role="tabpanel" tabindex="0"></div>
+  </section>
+
+  <section class="filters" id="filters" aria-labelledby="filters-title">
+    <h2 id="filters-title">Filters</h2>
+    <p class="section-lede">Work on <code>/v1/news</code>, <code>/v1/rss</code>, <code>/v1/search</code> and <code>/v1/digest</code>. Lists are comma-separated, and anything you add overrides the preset.</p>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Parameter</th><th scope="col">What it does</th><th scope="col">Example</th></tr></thead>
+      <tbody>
+        <tr><td><code>category</code></td><td>One or more categories or topics, merged newest first.</td><td><code>business,startup</code></td></tr>
+        <tr><td><code>preset</code></td><td>A ready-made bundle of categories and filters.</td><td><code>wealth</code></td></tr>
+        <tr><td><code>keywords</code></td><td>Keep stories that mention any of these words or phrases. Whole words, plurals included. End with <code>*</code> to match the start of a word.</td><td><code>ipo,sensex,mutual fund</code></td></tr>
+        <tr><td><code>exclude_keywords</code></td><td>Drop stories that mention any of these.</td><td><code>crypto,betting</code></td></tr>
+        <tr><td><code>exclude</code></td><td>Drop stories in these categories or tags.</td><td><code>politics,sports</code></td></tr>
+        <tr><td><code>tags</code></td><td>Keep only stories that carry one of these categories or tags.</td><td><code>finance</code></td></tr>
+        <tr><td><code>sources</code> / <code>exclude_sources</code></td><td>Only, or never, these publishers. Partial names work.</td><td><code>Reuters,Moneycontrol</code></td></tr>
+        <tr><td><code>hours</code>, <code>since</code>, <code>until</code></td><td>Time window. <code>since</code> and <code>until</code> take a unix time or ISO date.</td><td><code>hours=6</code></td></tr>
+        <tr><td><code>has_image</code>, <code>important</code></td><td>Only stories with a photo, or that Inshorts marks important.</td><td><code>true</code></td></tr>
+        <tr><td><code>dedupe</code></td><td>Merge the same story reported by different publishers.</td><td><code>true</code></td></tr>
+        <tr><td><code>sort</code></td><td><code>newest</code>, <code>oldest</code> or <code>popular</code>.</td><td><code>popular</code></td></tr>
+        <tr><td><code>fields</code></td><td>Return only these fields, for lighter responses.</td><td><code>title,content,imageUrl</code></td></tr>
+        <tr><td><code>format</code></td><td><code>json</code>, <code>rss</code>, <code>jsonfeed</code>, <code>csv</code> or <code>telegram</code>.</td><td><code>rss</code></td></tr>
+        <tr><td><code>lang</code></td><td>English (<code>en</code>) or Hindi (<code>hi</code>).</td><td><code>hi</code></td></tr>
+        <tr><td><code>limit</code>, <code>page</code>, <code>cursor</code></td><td>Up to 100 per page. For plain <code>all</code> and <code>top</code> feeds, pass <code>pagination.nextCursor</code> to scroll forever.</td><td><code>limit=20&amp;page=2</code></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="note">Categories: <code>all</code>, <code>top</code>, <code>trending</code>, <code>national</code>, <code>business</code>, <code>politics</code>, <code>sports</code>, <code>technology</code>, <code>startup</code>, <code>entertainment</code>, <code>hatke</code>, <code>world</code>, <code>automobile</code>, <code>science</code>, <code>travel</code>, <code>miscellaneous</code>, <code>fashion</code>, <code>education</code>, <code>health</code>. Topics: <code>finance</code>, <code>banking</code>, <code>personal_finance</code>, <code>cricket</code>, and anything listed by <a href="#" data-path="/v1/topics" class="api-link">/v1/topics</a>.</p>
+  </section>
+
+  <section class="endpoints" id="endpoints" aria-labelledby="endpoints-title">
+    <h2 id="endpoints-title">Endpoints</h2>
+    <dl class="ep" id="ep-list">
+      <div><dt><code>GET /v1/news/{category}</code></dt><dd>Stories for a category, topic or feed. Takes every filter.</dd></div>
+      <div><dt><code>GET /v1/news?category=a,b</code></dt><dd>Several categories at once, or a preset.</dd></div>
+      <div><dt><code>GET /v1/search?q=…</code></dt><dd>Search recent and trending stories by relevance.</dd></div>
+      <div><dt><code>GET /v1/articles/{id}</code></dt><dd>One story, by id, slug or inshorts.com link.</dd></div>
+      <div><dt><code>GET /v1/digest?categories=a,b&amp;per=3</code></dt><dd>The latest few stories from each category, in one call.</dd></div>
+      <div><dt><code>GET /v1/rss/{category}</code></dt><dd>An RSS feed with images for any category, preset or filter.</dd></div>
+      <div><dt><code>GET /v1/presets</code>, <code>/v1/categories</code>, <code>/v1/topics</code></dt><dd>What you can ask for.</dd></div>
+      <div><dt><code>GET /health</code></dt><dd>Whether the news source is reachable right now.</dd></div>
+    </dl>
+    <p><a class="btn" href="reference.html">Open the full API reference</a></p>
+  </section>
+
+  <section class="selfhost" aria-labelledby="selfhost-title">
+    <h2 id="selfhost-title">Run your own copy</h2>
+    <p>The public URL is free to use; please cache responses and keep the source link on every story. For guaranteed capacity, deploy your own in a minute: it's one small TypeScript app with no database.</p>
+    <pre><code>git clone https://github.com/gazzylabs/inshorts-api
+cd inshorts-api &amp;&amp; npm install
+npm run dev          # http://localhost:3000
+npx vercel deploy    # or Docker, Render, Railway, any VPS</code></pre>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Unofficial and not affiliated with Inshorts. Stories belong to Inshorts and the original publishers, and every story links to its source. Code under the MIT licence.</p>
+</footer>
+
+<script src="config.js"></script>
+<script src="app.js" defer></script>
+</body>
+</html>

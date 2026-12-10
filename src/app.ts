@@ -1,0 +1,379 @@
+import { Hono, type Context } from 'hono'
+import { cors } from 'hono/cors'
+import { HTTPException } from 'hono/http-exception'
+import { listCategories } from './lib/categories.js'
+import { applyFilters, project, type Filters, type Sort } from './lib/filters.js'
+import { telegramPayload, toCsv, toJsonFeed, toRss } from './lib/formats.js'
+import { getArticle, getDigest, MAX_CATEGORIES, MAX_SCAN, queryNews, search } from './lib/news.js'
+import { listPresets, PRESETS } from './lib/presets.js'
+import { memoryStore, storeFromEnv } from './lib/store.js'
+import { configFromEnv, runPoster } from './lib/telegram.js'
+import { LANGS, type Article, type Lang } from './lib/types.js'
+import { fetchFeed, fetchTrendingTopics, UpstreamError } from './lib/upstream.js'
+import { docsHtml, openapi } from './openapi.js'
+
+export const VERSION = '1.1.0'
+
+const app = new Hono()
+
+// ---------- helpers ----------
+
+const envOf = (c: Context): Record<string, string | undefined> => ({
+  ...((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}),
+  ...((c.env as Record<string, string | undefined>) ?? {}),
+})
+
+const bad = (message: string) => new HTTPException(400, { message })
+
+function lang(c: Context): Lang {
+  const l = (c.req.query('lang') ?? 'en').toLowerCase()
+  if (!LANGS.includes(l as Lang)) throw bad(`lang must be one of: ${LANGS.join(', ')}`)
+  return l as Lang
+}
+
+function int(c: Context, name: string, def: number, min: number, max: number): number {
+  const v = c.req.query(name)
+  if (v == null || v === '') return def
+  const n = Number(v)
+  if (!Number.isInteger(n) || n < min || n > max) throw bad(`${name} must be an integer between ${min} and ${max}`)
+  return n
+}
+
+function time(c: Context, name: string): number | undefined {
+  const v = c.req.query(name)
+  if (!v) return undefined
+  const n = /^\d+$/.test(v) ? Number(v) * (v.length <= 10 ? 1000 : 1) : Date.parse(v)
+  if (!Number.isFinite(n)) throw bad(`${name} must be a unix timestamp or ISO date`)
+  return n
+}
+
+/** Comma-separated list param; repeated params are merged too (?tags=a&tags=b). */
+function list(c: Context, ...names: string[]): string[] | undefined {
+  const vals = names.flatMap((n) => c.req.queries(n) ?? [])
+  if (!vals.length) return undefined
+  const out = vals.flatMap((v) => v.split(',')).map((s) => s.trim()).filter(Boolean)
+  return out.length ? out : undefined
+}
+
+const truthy = (v?: string) => !!v && /^(1|true|yes|on)$/i.test(v)
+const flag = (c: Context, name: string) => (c.req.query(name) == null ? undefined : truthy(c.req.query(name)))
+
+/** Constant-time string comparison (runtime-agnostic, no node:crypto needed). */
+function safeEqual(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a)
+  const eb = new TextEncoder().encode(b)
+  let diff = ea.length ^ eb.length
+  for (let i = 0; i < Math.max(ea.length, eb.length); i++) diff |= (ea[i] ?? 0) ^ (eb[i] ?? 0)
+  return diff === 0
+}
+
+function cache(c: Context, seconds: number) {
+  // With API keys on, never let a shared CDN cache serve a keyed response to keyless callers.
+  if (envOf(c).API_KEYS?.trim()) {
+    c.header('Cache-Control', `private, max-age=${Math.min(seconds, 60)}`)
+    c.header('Vary', 'x-api-key')
+    return
+  }
+  c.header('Cache-Control', `public, max-age=${Math.min(seconds, 60)}, s-maxage=${seconds}, stale-while-revalidate=${seconds * 5}`)
+}
+
+const FORMATS = ['json', 'rss', 'jsonfeed', 'csv', 'telegram'] as const
+type Format = (typeof FORMATS)[number]
+function format(c: Context, def: Format = 'json'): Format {
+  const f = (c.req.query('format') ?? def).toLowerCase()
+  if (!(FORMATS as readonly string[]).includes(f)) throw bad(`format must be one of: ${FORMATS.join(', ')}`)
+  return f as Format
+}
+
+function sortParam(c: Context, def: Sort = 'newest'): Sort {
+  const s = (c.req.query('sort') ?? def).toLowerCase()
+  if (!['newest', 'oldest', 'popular'].includes(s)) throw bad('sort must be newest, oldest or popular')
+  return s as Sort
+}
+
+/** Reads preset + every filter param. Explicit params override the preset. */
+function readQuery(c: Context) {
+  const presetName = c.req.query('preset')
+  const preset = presetName ? PRESETS[presetName.toLowerCase()] : undefined
+  if (presetName && !preset) throw bad(`Unknown preset "${presetName}". Available: ${Object.keys(PRESETS).join(', ')}`)
+
+  const hours = c.req.query('hours') ? int(c, 'hours', 24, 1, 24 * 30) : undefined
+  const since = time(c, 'since') ?? (hours ? Date.now() - hours * 3600_000 : undefined)
+  const pf = preset?.filters ?? {}
+  const filters: Filters = {
+    exclude: list(c, 'exclude', 'exclude_categories') ?? pf.exclude,
+    tags: list(c, 'tags') ?? pf.tags,
+    keywords: list(c, 'keywords') ?? pf.keywords,
+    excludeKeywords: list(c, 'exclude_keywords') ?? pf.excludeKeywords,
+    sources: list(c, 'sources') ?? pf.sources,
+    excludeSources: list(c, 'exclude_sources') ?? pf.excludeSources,
+    since,
+    until: time(c, 'until'),
+    important: flag(c, 'important') ?? pf.important,
+    hasImage: flag(c, 'has_image') ?? pf.hasImage,
+    dedupe: flag(c, 'dedupe') ?? pf.dedupe,
+  }
+  return { preset: presetName?.toLowerCase(), presetCategories: preset?.categories, filters }
+}
+
+function render(c: Context, f: Format, title: string, articles: Article[], json: Record<string, unknown>) {
+  const selfUrl = c.req.url
+  if (f === 'rss')
+    return c.body(toRss({ title, selfUrl, description: `${title} — short news in 60 words`, articles }), 200, {
+      'Content-Type': 'application/rss+xml; charset=utf-8',
+    })
+  if (f === 'jsonfeed') return c.json(toJsonFeed({ title, selfUrl, articles }))
+  if (f === 'csv')
+    return c.body(toCsv(articles), 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'inline; filename="news.csv"' })
+  if (f === 'telegram') {
+    const opts = { hashtags: c.req.query('hashtags') !== 'false', footer: c.req.query('footer') || undefined, subtitle: truthy(c.req.query('subtitle')) }
+    return c.json({ success: true, data: { messages: articles.map((a) => ({ id: a.id, ...telegramPayload(a, opts) })) } })
+  }
+  const fields = list(c, 'fields')
+  const data = json.data as Record<string, unknown> | undefined
+  if (fields && data?.articles) data.articles = project(data.articles as Article[], fields)
+  return c.json({ success: true, ...json })
+}
+
+// ---------- middleware ----------
+
+app.use('*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'OPTIONS'], maxAge: 86400 }))
+
+app.use('/v1/*', async (c, next) => {
+  const keys = envOf(c).API_KEYS?.split(',').map((k) => k.trim()).filter(Boolean)
+  if (keys?.length && !c.req.path.startsWith('/v1/telegram/run')) {
+    const key = c.req.header('x-api-key') ?? c.req.query('key')
+    if (!key || !keys.some((k) => safeEqual(k, key))) throw new HTTPException(401, { message: 'Missing or invalid API key (x-api-key header or ?key=)' })
+  }
+  await next()
+  c.header('X-Powered-By', `inshorts-api/${VERSION}`)
+})
+
+// ---------- meta ----------
+
+app.get('/', (c) => {
+  const base = new URL(c.req.url).origin
+  cache(c, 3600)
+  return c.json({
+    name: 'Inshorts News API',
+    version: VERSION,
+    description: 'Free, fast, universal news API: Inshorts 60-word news by category, topic, preset and filters — as JSON, RSS, JSON Feed, CSV or chat-ready messages.',
+    docs: `${base}/docs`,
+    openapi: `${base}/openapi.json`,
+    examples: {
+      latest: `${base}/v1/news`,
+      top: `${base}/v1/news/top`,
+      trending: `${base}/v1/news/trending`,
+      category: `${base}/v1/news/technology?limit=10`,
+      multiCategory: `${base}/v1/news?category=business,startup&exclude=politics`,
+      preset: `${base}/v1/news?preset=wealth&limit=20`,
+      keywords: `${base}/v1/news?category=business&keywords=ipo,sensex,nifty&hours=24`,
+      sources: `${base}/v1/news?category=finance&sources=Reuters,Moneycontrol`,
+      hindi: `${base}/v1/news/sports?lang=hi`,
+      search: `${base}/v1/search?q=gold+price`,
+      article: `${base}/v1/articles/{id-or-slug-or-url}`,
+      digest: `${base}/v1/digest?categories=national,business,technology&per=3`,
+      rss: `${base}/v1/rss/technology`,
+      csv: `${base}/v1/news?preset=markets&format=csv`,
+      presets: `${base}/v1/presets`,
+      categories: `${base}/v1/categories`,
+      topics: `${base}/v1/topics`,
+      health: `${base}/health`,
+    },
+    disclaimer: 'Unofficial. Content belongs to Inshorts and the original publishers; every article links its source.',
+  })
+})
+
+app.get('/openapi.json', (c) => {
+  cache(c, 3600)
+  return c.json(openapi(new URL(c.req.url).origin))
+})
+app.get('/docs', (c) => c.html(docsHtml('/openapi.json')))
+app.get('/favicon.ico', (c) => c.body(null, 204))
+
+app.get('/health', async (c) => {
+  const t0 = Date.now()
+  c.header('Cache-Control', 'no-store')
+  try {
+    const { items } = await fetchFeed('en', 'all_news', 5)
+    return c.json(
+      {
+        success: true,
+        status: items.length ? 'ok' : 'degraded',
+        upstream: { reachable: true, articles: items.length, latencyMs: Date.now() - t0, newest: items[0]?.created_at ? new Date(items[0].created_at).toISOString() : null },
+        version: VERSION,
+      },
+      items.length ? 200 : 503,
+    )
+  } catch (e) {
+    return c.json({ success: false, status: 'down', upstream: { reachable: false, error: (e as Error).message }, version: VERSION }, 503)
+  }
+})
+
+// ---------- v1 ----------
+
+app.get('/v1/categories', (c) => {
+  cache(c, 86400)
+  const l = lang(c)
+  return c.json({ success: true, data: { lang: l, categories: listCategories(l) } })
+})
+
+app.get('/v1/presets', (c) => {
+  cache(c, 86400)
+  return c.json({ success: true, data: { presets: listPresets() } })
+})
+
+app.get('/v1/topics', async (c) => {
+  const l = lang(c)
+  const topics = await fetchTrendingTopics(l)
+  cache(c, 1800)
+  return c.json({
+    success: true,
+    data: {
+      lang: l,
+      topics: topics.map((t) => ({
+        tag: t.tag,
+        label: t.label,
+        type: t.type === 'NEWS_CATEGORY' ? 'category' : 'topic',
+        imageUrl: t.image_url ?? null,
+        url: `/v1/news/${encodeURIComponent(t.tag)}${l === 'en' ? '' : `?lang=${l}`}`,
+      })),
+    },
+  })
+})
+
+async function newsHandler(c: Context, pathCategory?: string, defaultFormat: Format = 'json', defaultLimit = 10) {
+  const l = lang(c)
+  const f = format(c, defaultFormat)
+  const { preset, presetCategories, filters } = readQuery(c)
+  const categories = pathCategory ? pathCategory.split(',') : (list(c, 'category', 'categories') ?? presetCategories ?? ['all'])
+  if (categories.length > MAX_CATEGORIES) throw bad(`at most ${MAX_CATEGORIES} categories per request`)
+
+  const result = await queryNews({
+    lang: l,
+    categories,
+    limit: int(c, 'limit', defaultLimit, 1, 100),
+    page: int(c, 'page', 1, 1, 1000),
+    cursor: c.req.query('cursor') || undefined,
+    filters,
+    sort: sortParam(c),
+    scan: c.req.query('scan') ? int(c, 'scan', 100, 10, MAX_SCAN) : undefined,
+  })
+  cache(c, 60)
+  const label = preset ? PRESETS[preset].label : result.categories.map((x) => x.label).join(' + ') || categories.join(', ')
+  return render(c, f, `Inshorts — ${label}`, result.articles, {
+    data: {
+      lang: l,
+      preset: preset ?? null,
+      category: result.categories.length === 1 ? result.categories[0] : null,
+      categories: result.categories,
+      count: result.articles.length,
+      articles: result.articles,
+    },
+    pagination: result.pagination,
+    meta: { mode: result.meta.mode, scanned: result.meta.scanned, ...(result.meta.errors.length ? { warnings: result.meta.errors } : {}) },
+  })
+}
+
+app.get('/v1/news', (c) => newsHandler(c))
+app.get('/v1/news/:category', (c) => newsHandler(c, c.req.param('category')))
+app.get('/v1/rss/:category', (c) => newsHandler(c, c.req.param('category').replace(/\.(xml|rss)$/, ''), 'rss', 25))
+app.get('/v1/rss', (c) => newsHandler(c, undefined, 'rss', 25))
+
+app.get('/v1/search', async (c) => {
+  const q = (c.req.query('q') ?? '').trim()
+  if (q.length < 2) throw bad('q must be at least 2 characters')
+  const l = lang(c)
+  const f = format(c)
+  const limit = int(c, 'limit', 20, 1, 50)
+  const { filters } = readQuery(c)
+  const r = await search(l, q, 50)
+  const articles = applyFilters(r.articles, filters).slice(0, limit)
+  cache(c, 180)
+  return render(c, f, `Inshorts — search: ${q}`, articles, {
+    data: { lang: l, query: q, count: articles.length, articles },
+    meta: { scannedRecentArticles: r.scanned, topicMatched: r.topicMatched, note: 'Searches the ~300 most recent/trending stories plus any matching Inshorts topic tag.' },
+  })
+})
+
+app.get('/v1/digest', async (c) => {
+  const l = lang(c)
+  const { presetCategories, filters } = readQuery(c)
+  const cats = (list(c, 'categories', 'category') ?? presetCategories ?? ['national', 'world', 'business', 'sports', 'technology', 'entertainment']).slice(0, 12)
+  const per = int(c, 'per', 3, 1, 10)
+  const sections = await getDigest(l, cats, per, filters, sortParam(c))
+  cache(c, 120)
+  const f = format(c)
+  if (f === 'telegram') {
+    const lines = sections.flatMap((s) =>
+      s.articles.length
+        ? [`\n<b>${esc(s.category.label.toUpperCase())}</b>`, ...s.articles.map((a) => `• ${a.source.url ? `<a href="${a.source.url.replace(/"/g, '&quot;')}">${esc(a.title)}</a>` : esc(a.title)}`)]
+        : [],
+    )
+    return c.json({ success: true, data: { text: `🗞 <b>News digest</b>${lines.join('\n')}`.slice(0, 4096), parse_mode: 'HTML' } })
+  }
+  if (f !== 'json') {
+    const all = sections.flatMap((s) => s.articles)
+    return render(c, f, 'Inshorts — digest', all, {})
+  }
+  return c.json({ success: true, data: { lang: l, generatedAt: new Date().toISOString(), sections } })
+})
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+app.get('/v1/articles/:id', async (c) => {
+  const a = await getArticle(lang(c), c.req.param('id'))
+  if (!a) throw new HTTPException(404, { message: 'Article not found' })
+  cache(c, 3600)
+  return c.json({ success: true, data: a })
+})
+
+// ---------- Telegram (optional integration) ----------
+
+/** Preview what the configured poster would send (nothing is sent). */
+app.get('/v1/telegram/preview', async (c) => {
+  const cfg = configFromEnv(envOf(c))
+  const { preset, presetCategories, filters } = readQuery(c)
+  const cats = list(c, 'category', 'categories')
+  if (preset || cats) {
+    cfg.categories = cats ?? presetCategories ?? cfg.categories
+    cfg.filters = { ...filters, since: undefined }
+  }
+  if (c.req.query('lang')) cfg.lang = lang(c)
+  cfg.maxPerRun = int(c, 'limit', cfg.maxPerRun, 1, 20)
+  const report = await runPoster(cfg, memoryStore(), { dryRun: true })
+  return c.json({ success: true, data: report })
+})
+
+/** Cron target: posts new stories to the configured channel. Auth: Bearer CRON_SECRET. */
+const runHandler = async (c: Context) => {
+  const env = envOf(c)
+  const secret = env.CRON_SECRET
+  const auth = c.req.header('authorization') ?? ''
+  if (!secret) throw new HTTPException(503, { message: 'CRON_SECRET is not configured on the server' })
+  if (!safeEqual(auth, `Bearer ${secret}`)) throw new HTTPException(401, { message: 'Unauthorized' })
+
+  const cfg = configFromEnv(env)
+  const dryRun = truthy(c.req.query('dry'))
+  const store = storeFromEnv(env, `inshorts:${cfg.chatId ?? 'none'}`) ?? memoryStore()
+  const report = await runPoster(cfg, store, { dryRun })
+  c.header('Cache-Control', 'no-store')
+  return c.json({ success: report.failed.length === 0, data: report })
+}
+app.get('/v1/telegram/run', runHandler)
+app.post('/v1/telegram/run', runHandler)
+
+// ---------- errors ----------
+
+app.notFound((c) => c.json({ success: false, error: { code: 404, message: `No route for ${c.req.method} ${c.req.path}. See /docs` } }, 404))
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ success: false, error: { code: err.status, message: err.message } }, err.status)
+  if (err instanceof UpstreamError) {
+    const status = err.status === 404 ? 404 : err.status === 400 ? 400 : 502
+    return c.json({ success: false, error: { code: status, message: err.message } }, status)
+  }
+  console.error(err)
+  return c.json({ success: false, error: { code: 500, message: (err as Error).message || 'Internal error' } }, 500)
+})
+
+export default app

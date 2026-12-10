@@ -1,0 +1,109 @@
+/**
+ * Offline test of the Telegram poster logic with a mocked Bot API (real Inshorts data).
+ *   npm run test:telegram
+ */
+import { memoryStore } from '../src/lib/store.js'
+import { configFromEnv, runPoster } from '../src/lib/telegram.js'
+
+let failures = 0
+const ok = (c: unknown, m: string) => (console.log(`${c ? '✔' : '✘'} ${m}`), c || failures++)
+
+const realFetch = globalThis.fetch
+const calls: { method: string; body: any }[] = []
+let mode: 'ok' | 'photo-fails' | 'rate-limit-once' = 'ok'
+let rateLimited = false
+
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input instanceof Request ? input.url : input)
+  if (!url.startsWith('https://api.telegram.org/')) return realFetch(input, init)
+  const method = url.split('/').pop()!
+  const body = JSON.parse(init.body)
+  calls.push({ method, body })
+  const json = (status: number, obj: object) => new Response(JSON.stringify(obj), { status })
+  if (mode === 'rate-limit-once' && !rateLimited) {
+    rateLimited = true
+    return json(429, { ok: false, description: 'Too Many Requests: retry after 1', parameters: { retry_after: 1 } })
+  }
+  if (mode === 'photo-fails' && method === 'sendPhoto') return json(400, { ok: false, description: 'Bad Request: wrong file identifier' })
+  return json(200, { ok: true, result: { message_id: calls.length } })
+}) as typeof fetch
+
+const cfg = configFromEnv({ TELEGRAM_BOT_TOKEN: '123:TEST', TELEGRAM_CHAT_ID: '@test', TELEGRAM_CATEGORIES: 'all', TELEGRAM_MAX_PER_RUN: '3', TELEGRAM_MAX_AGE_MIN: '1440' })
+const store = memoryStore()
+;(store as any).persistent = true // pretend persistent for the test
+
+// 1. first run seeds, sends nothing
+let r = await runPoster(cfg, store, { dryRun: false })
+ok(r.seeded && r.posted.length === 0 && calls.length === 0 && r.skipped > 0, `first run seeds ${r.skipped} existing stories, posts nothing`)
+
+// 2. second run: nothing new
+r = await runPoster(cfg, store, { dryRun: false })
+ok(!r.seeded && r.posted.length === 0 && calls.length === 0, 'second run: nothing new → nothing sent')
+
+// 3. backfill on a fresh store posts the newest N, oldest-first, with photo + buttons
+const store2 = memoryStore()
+;(store2 as any).persistent = true
+r = await runPoster({ ...cfg, backfill: 2 }, store2, { dryRun: false })
+ok(r.posted.length === 2 && calls.every((c) => c.method === 'sendPhoto'), `backfill=2 posts 2 photos`)
+ok(calls[0]?.body.parse_mode === 'HTML' && calls[0]?.body.reply_markup?.inline_keyboard?.[0]?.length >= 1, 'HTML caption + inline buttons')
+ok(calls.every((c) => c.body.caption.length <= 1024), 'captions ≤ 1024')
+r = await runPoster({ ...cfg, backfill: 2 }, store2, { dryRun: false })
+ok(r.posted.length === 0, 'already-posted stories are not re-sent')
+
+// 4. photo failure → text fallback
+calls.length = 0
+mode = 'photo-fails'
+const store3 = memoryStore()
+;(store3 as any).persistent = true
+r = await runPoster({ ...cfg, backfill: 1 }, store3, { dryRun: false })
+ok(r.posted.length === 1 && calls.map((c) => c.method).join() === 'sendPhoto,sendMessage', 'photo rejected → falls back to sendMessage')
+
+// 5. 429 → waits retry_after and retries
+calls.length = 0
+mode = 'rate-limit-once'
+const store4 = memoryStore()
+;(store4 as any).persistent = true
+r = await runPoster({ ...cfg, backfill: 1 }, store4, { dryRun: false })
+ok(r.posted.length === 1 && calls.length === 2, '429 retry_after honoured, then succeeds')
+
+// 6. refuses to post without persistent store
+let threw = false
+try {
+  await runPoster(cfg, memoryStore(), { dryRun: false })
+} catch {
+  threw = true
+}
+ok(threw, 'refuses to post without a persistent store')
+
+// 7. upstream down → loud failure, not a silent green run
+let upstreamDown = true
+const prevFetch = globalThis.fetch
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input instanceof Request ? input.url : input)
+  if (upstreamDown && url.includes('inshorts.com')) return new Response('blocked', { status: 503 })
+  return prevFetch(input, init)
+}) as typeof fetch
+let msg = ''
+try {
+  await runPoster({ ...cfg, categories: ['science'] }, store, { dryRun: true })
+} catch (e) {
+  msg = (e as Error).message
+}
+ok(msg.startsWith('Could not load any stories'), `upstream down → throws ("${msg.slice(0, 60)}…")`)
+upstreamDown = false
+
+// 8. typo'd topic → loud failure
+msg = ''
+try {
+  await runPoster({ ...cfg, categories: ['zzqxnotatopic'] }, store, { dryRun: true })
+} catch (e) {
+  msg = (e as Error).message
+}
+ok(msg.includes('no stories found'), 'unknown topic → throws with a helpful message')
+
+// 9. one bad category among good ones → posts, but reports it
+r = await runPoster({ ...cfg, categories: ['all', 'zzqxnotatopic'] }, store, { dryRun: true })
+ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reported in sourceErrors')
+
+console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')
+process.exit(failures ? 1 : 0)

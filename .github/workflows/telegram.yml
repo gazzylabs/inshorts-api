@@ -1,0 +1,67 @@
+# Optional: post new stories to a Telegram channel from GitHub Actions (no server or database;
+# "already posted" state is kept in the Actions cache).
+# It only runs when started by hand. To run it every 15 minutes, uncomment the `schedule` lines below.
+#
+# Setup: repo → Settings → Secrets and variables → Actions
+#   Secrets:   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   (e.g. @mychannel or -100123…)
+#   Variables (optional): TELEGRAM_PRESET (e.g. wealth), TELEGRAM_CATEGORIES, TELEGRAM_KEYWORDS, TELEGRAM_EXCLUDE,
+#                         TELEGRAM_LANG, TELEGRAM_MAX_PER_RUN, TELEGRAM_FOOTER, TELEGRAM_BACKFILL … (see .env.example)
+name: telegram-autopost
+
+on:
+  # schedule:
+  #   - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Dry run (print, do not post)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: telegram-autopost
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Restore posted-state
+        uses: actions/cache/restore@v6
+        with:
+          path: .telegram-state.json
+          key: tg-state-${{ github.run_id }}
+          restore-keys: tg-state-
+
+      - name: Post new stories
+        run: npm run telegram -- ${{ inputs.dry && '--dry' || '' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_CATEGORIES: ${{ vars.TELEGRAM_CATEGORIES }}
+          TELEGRAM_PRESET: ${{ vars.TELEGRAM_PRESET }}
+          TELEGRAM_KEYWORDS: ${{ vars.TELEGRAM_KEYWORDS }}
+          TELEGRAM_EXCLUDE_KEYWORDS: ${{ vars.TELEGRAM_EXCLUDE_KEYWORDS }}
+          TELEGRAM_EXCLUDE: ${{ vars.TELEGRAM_EXCLUDE }}
+          TELEGRAM_SOURCES: ${{ vars.TELEGRAM_SOURCES }}
+          TELEGRAM_LANG: ${{ vars.TELEGRAM_LANG }}
+          TELEGRAM_MAX_PER_RUN: ${{ vars.TELEGRAM_MAX_PER_RUN }}
+          TELEGRAM_FOOTER: ${{ vars.TELEGRAM_FOOTER }}
+          TELEGRAM_HASHTAGS: ${{ vars.TELEGRAM_HASHTAGS }}
+          TELEGRAM_IMPORTANT_ONLY: ${{ vars.TELEGRAM_IMPORTANT_ONLY }}
+          TELEGRAM_BACKFILL: ${{ vars.TELEGRAM_BACKFILL }}
+
+      - name: Save posted-state
+        if: always() && !inputs.dry
+        uses: actions/cache/save@v6
+        with:
+          path: .telegram-state.json
+          key: tg-state-${{ github.run_id }}

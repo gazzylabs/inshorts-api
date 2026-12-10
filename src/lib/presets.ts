@@ -1,0 +1,90 @@
+import type { Filters } from './filters.js'
+
+/**
+ * Named, reusable bundles of categories + filters. Any request parameter overrides the preset.
+ *   /v1/news?preset=wealth
+ *   /v1/news?preset=wealth&exclude_keywords=crypto
+ */
+export interface Preset {
+  label: string
+  description: string
+  categories: string[]
+  filters: Filters
+}
+
+const NOISE = ['entertainment', 'sports', 'cricket', 'crime', 'celebrities', 'fashion', 'hatke', 'travel', 'lifestyle', 'feel_good_stories']
+
+export const WEALTH_KEYWORDS = [
+  // markets & investing
+  'invest', 'investor', 'investing', 'investment', 'wealth', 'stock', 'share', 'shareholder', 'equity', 'equities', 'market',
+  'sensex', 'nifty', 'nse', 'bse', 'sebi', 'ipo', 'listing', 'mutual fund', 'sip', 'etf', 'index fund', 'portfolio', 'dividend',
+  'buyback', 'valuation', 'market cap', 'mcap', 'smallcap', 'midcap', 'largecap', 'bond', 'yield', 'fii', 'fpi', 'dii',
+  'nasdaq', 'dow jones', 's&p 500', 'bull', 'bear', 'rally', 'crash',
+  // money, rates & macro
+  'rbi', 'repo rate', 'interest rate', 'rate cut', 'rate hike', 'inflation', 'gdp', 'economy', 'recession', 'fed', 'rupee',
+  'forex', 'budget', 'fiscal', 'tariff',
+  // personal finance
+  'tax', 'taxpayer', 'gst', 'itr', 'income tax', 'salary', 'savings', 'fixed deposit', 'ppf', 'nps', 'epf', 'pension',
+  'retirement', 'insurance', 'loan', 'emi', 'credit card', 'credit score', 'home loan', 'upi', 'personal finance',
+  // assets
+  'gold', 'silver', 'commodity', 'commodities', 'crude', 'real estate', 'property', 'housing', 'crypto', 'cryptocurrency', 'bitcoin',
+  // business outcomes
+  'profit', 'revenue', 'earnings', 'quarterly', 'q1', 'q2', 'q3', 'q4', 'fy26', 'fy27', 'funding', 'raise', 'raised', 'unicorn',
+  'acquisition', 'acquire', 'merger', 'billionaire', 'net worth', 'richest', 'lakh crore', 'trillion', 'fund', 'bank', 'banking',
+  'nbfc', 'fintech', 'lender', 'deposit',
+]
+
+export const PRESETS: Record<string, Preset> = {
+  wealth: {
+    label: 'Wealth creation',
+    description: 'Markets, investing, personal finance, economy and money-moving business news. No politics/entertainment/sports noise.',
+    categories: ['finance', 'banking', 'personal_finance', 'business', 'startup'],
+    filters: { exclude: NOISE, keywords: WEALTH_KEYWORDS, dedupe: true },
+  },
+  markets: {
+    label: 'Stock markets',
+    description: 'Indian & global stock market moves, IPOs, results and macro.',
+    categories: ['finance', 'business', 'world'],
+    filters: {
+      exclude: NOISE,
+      keywords: ['sensex', 'nifty', 'stock', 'share', 'market', 'ipo', 'listing', 'sebi', 'nse', 'bse', 'fii', 'fpi', 'nasdaq', 'dow', 'earnings', 'quarter', 'results', 'rbi', 'fed', 'rate cut', 'inflation', 'rupee', 'gold', 'crude', 'mcap', 'market cap'],
+      dedupe: true,
+    },
+  },
+  'personal-finance': {
+    label: 'Personal finance',
+    description: 'Tax, savings, loans, insurance, mutual funds, gold and rates that affect your wallet.',
+    categories: ['personal_finance', 'finance', 'banking', 'business', 'national'],
+    filters: {
+      exclude: NOISE,
+      keywords: ['tax', 'gst', 'itr', 'salary', 'savings', 'fd', 'fixed deposit', 'ppf', 'nps', 'epf', 'pension', 'retire', 'insurance', 'loan', 'emi', 'credit card', 'credit score', 'upi', 'mutual fund', 'sip', 'gold', 'silver', 'repo', 'interest rate', 'rate cut', 'inflation', 'property', 'home loan', 'bank'],
+      dedupe: true,
+    },
+  },
+  startups: {
+    label: 'Startups & funding',
+    description: 'Funding rounds, unicorns, IPOs, acquisitions and founders.',
+    categories: ['startup', 'business', 'technology'],
+    filters: {
+      exclude: ['politics', 'entertainment', 'sports', 'crime'],
+      keywords: ['startup', 'funding', 'raises', 'raised', 'series a', 'series b', 'series c', 'seed', 'unicorn', 'valuation', 'ipo', 'acquisition', 'acquire', 'founder', 'investor', 'venture', 'vc'],
+      dedupe: true,
+    },
+  },
+  tech: {
+    label: 'Technology',
+    description: 'Tech, AI, gadgets and science.',
+    categories: ['technology', 'science'],
+    filters: { exclude: ['politics', 'entertainment', 'sports'], dedupe: true },
+  },
+}
+
+export function listPresets() {
+  return Object.entries(PRESETS).map(([slug, p]) => ({
+    slug,
+    label: p.label,
+    description: p.description,
+    categories: p.categories,
+    filters: p.filters,
+  }))
+}
