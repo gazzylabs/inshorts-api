@@ -5,6 +5,7 @@
   const PRESETS = [
     ['', 'Latest news'],
     ['ideas', 'Business & ideas'],
+    ['business-wealth', 'Business & wealth'],
     ['wealth', 'Wealth creation'],
     ['markets', 'Stock markets'],
     ['personal-finance', 'Personal finance'],

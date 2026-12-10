@@ -50,6 +50,23 @@ export const PRESETS: Record<string, Preset> = {
       dedupe: true,
     },
   },
+  'business-wealth': {
+    label: 'Business & wealth',
+    description: 'How businesses make and move money: earnings, funding, IPOs, deals, valuations, billionaires and big company moves. No personal-finance how-tos, politics, entertainment or sports.',
+    categories: ['business', 'startup'],
+    filters: {
+      exclude: NOISE,
+      keywords: [
+        'company', 'companies', 'firm', 'business', 'ceo', 'founder', 'cofounder', 'startup', 'unicorn', 'conglomerate',
+        'profit', 'loss', 'revenue', 'earnings', 'quarterly', 'results', 'margin', 'valuation', 'valued', 'market cap', 'mcap',
+        'ipo', 'listing', 'listed', 'shares', 'stake', 'shareholder', 'investor', 'investors', 'investment', 'invest', 'funding', 'raise', 'raises', 'raised',
+        'series a', 'series b', 'series c', 'seed', 'venture', 'acquisition', 'acquire', 'acquires', 'merger', 'deal', 'buyout', 'buyback', 'dividend',
+        'billionaire', 'net worth', 'richest', 'wealth', 'crore', 'lakh crore', 'billion', 'trillion', 'expansion', 'layoffs', 'job cuts', 'brand', 'exports', 'plant', 'factory',
+      ],
+      excludeKeywords: [...MARKET_TICK, 'mutual fund', 'mutual funds', 'mf', 'sip', 'sips', 'etf', 'etfs', 'ulip', 'fund inflows', 'gold price', 'gold prices', 'silver', 'post office', 'brokerages', 'itr', 'income tax return', 'emi', 'home loan', 'personal loan', 'credit card', 'credit score', 'insurance policy', 'fixed deposit', 'ppf', 'nps', 'epf', 'pension', 'savings account', ...GRIM],
+      dedupe: true,
+    },
+  },
   wealth: {
     label: 'Wealth creation',
     description: 'Markets, investing, personal finance, economy and money-moving business news. No politics/entertainment/sports noise.',

@@ -54,10 +54,18 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
     }
   }
 
-  // all_news / top_stories: cursor pagination (news_offset = last seen hash_id).
+  // all_news / top_stories: cursor pagination.
+  // Upstream paging by news_offset drops a few stories that a single bigger chunk includes, so our cursor
+  // is "<chunk offset>~<position in chunk>": the next page re-reads the same (cached) chunk and continues
+  // exactly where the last page ended. A bare hash id (older cursors) still works as a plain news_offset.
   // `page` without a cursor is supported by walking forward (cached, max 10 pages).
-  let cursor = q.cursor
+  let cursor: string | undefined = q.cursor
   let skip = q.cursor ? 0 : (q.page - 1) * q.limit
+  const m = q.cursor?.match(/^(.*)~(\d{1,3})$/)
+  if (m) {
+    cursor = m[1] || undefined
+    skip = Number(m[2])
+  }
   if (skip + q.limit > MAX_WALK_ITEMS)
     throw new UpstreamError(`page too deep for page-based paging (max ${MAX_WALK_ITEMS} items); use cursor pagination`, 400)
 
@@ -65,6 +73,7 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
   const need = skip + q.limit
   let collected: Article[] = []
   let exhausted = false
+  const chunks: { offset: string; from: number }[] = []
   // Fixed chunk size: upstream returns slightly different sets for different max_limit values,
   // so a constant chunk keeps page 1 / page 2 / cursor pages consistent (and cache-friendly).
   const CHUNK = 50
@@ -72,6 +81,7 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
   for (let i = 0; i < maxCalls && collected.length < need; i++) {
     const { items, minNewsId } = await fetchFeed(q.lang, r.feed, CHUNK, cursor)
     const fresh = items.map((x) => normalize(x, q.lang))
+    chunks.push({ offset: cursor ?? '', from: collected.length })
     collected = uniq([...collected, ...fresh])
     const next = minNewsId ?? fresh.at(-1)?.id
     if (!fresh.length || !next || next === cursor) {
@@ -81,8 +91,10 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
     cursor = next
   }
   out.push(...collected.slice(skip, skip + q.limit))
-  const last = out.at(-1)
   const hasMore = !exhausted || collected.length > skip + q.limit
+  const end = skip + q.limit
+  const at = [...chunks].reverse().find((c) => c.from <= end)
+  const nextCursor = !hasMore || !out.length ? null : end >= collected.length ? `${cursor ?? ''}~0` : at ? `${at.offset}~${end - at.from}` : null
   return {
     category: cat,
     articles: out,
@@ -90,7 +102,7 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
       limit: q.limit,
       page: q.cursor ? null : q.page,
       nextPage: !q.cursor && hasMore ? q.page + 1 : null,
-      nextCursor: hasMore && last ? last.id : null,
+      nextCursor,
       hasMore,
       total: null,
     },

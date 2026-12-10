@@ -173,6 +173,8 @@ const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').rep
   ok(pr.body.data.presets.some((p: any) => p.slug === 'wealth'), `presets → ${pr.body.data.presets.map((p: any) => p.slug).join(',')}`)
   const w = await get('/v1/news?preset=wealth&limit=20')
   ok(w.status === 200 && arts(w.body).length >= 10 && w.body.data.preset === 'wealth', `preset=wealth → ${arts(w.body).length} (${w.body.data.categories.map((c: any) => c.key).join(',')})`)
+  const bw = await get('/v1/news?preset=business-wealth&limit=40')
+  ok(bw.status === 200 && arts(bw.body).length >= 10 && arts(bw.body).every((x: any) => !/\b(sensex|nifty|mutual funds?|sips?)\b/i.test(x.title + ' ' + x.content)), `preset=business-wealth → ${arts(bw.body).length}, no market ticks or fund flows`)
   const idp = await get('/v1/news?preset=ideas&limit=40')
   const idArts = arts(idp.body)
   ok(idp.status === 200 && idArts.length >= 10 && idArts.every((x: any) => !/\b(sensex|nifty)\b/i.test(x.title + ' ' + x.content) && !x.categories.some((c: string) => ['politics', 'sports', 'entertainment', 'hatke'].includes(c))), `preset=ideas → ${idArts.length}, no market ticks or excluded sections`)
