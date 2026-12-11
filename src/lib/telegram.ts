@@ -173,7 +173,10 @@ export async function runPoster(cfg: PosterConfig, store: Store, opts: { dryRun:
     report.seeded = true
     report.skipped += toSeed.length
     if (!keep.length) {
-      if (opts.dryRun) report.preview = candidates.slice(-cfg.maxPerRun).map((a) => telegramPayload(a, cfg.format))
+      if (opts.dryRun)
+        report.preview = (cfg.pick === 'best' ? pickBest(candidates, cfg.filters.keywords ?? [], cfg.maxPerRun) : candidates.slice(-cfg.maxPerRun)).map((a) =>
+          telegramPayload(a, cfg.format),
+        )
       return report
     }
   }
