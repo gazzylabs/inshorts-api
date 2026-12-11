@@ -236,5 +236,15 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   ok(new Set(ts).size === 2, `2 slots → 2 different themes (${ts.join(',')})`)
 }
 
+// a story with a real 💡 line beats an equally relevant one without
+{
+  const P = PRESETS['wealth-building']
+  const th = themeRegexes(P.themes)
+  const base = { score: 400, publishedAt: '2026-12-11T08:00:00Z', content: 'SIP mutual fund' }
+  const items = [{ ...base, id: 'promo', title: 'Mutual fund SIP inflows rise', subtitle: 'at mint: Tap to know more' }, { ...base, id: 'ctx', title: 'Mutual fund SIP inflows climb', subtitle: 'SIP flows hit a record ₹31,965 crore' }] as any
+  const { picked } = pickBalanced(items, P.filters.keywords!, 1, { themes: th, counts: {}, maxPerTheme: 6, now: Date.parse('2026-12-11T08:10:00Z') })
+  ok(picked[0]?.id === 'ctx', `real 💡 line preferred → ${picked[0]?.id}`)
+}
+
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')
 process.exit(failures ? 1 : 0)

@@ -1,4 +1,4 @@
-import { telegramPayload, type TelegramOptions } from './formats.js'
+import { hasContextLine, telegramPayload, type TelegramOptions } from './formats.js'
 import { fingerprint, keywordRegex, keywordScore, sameStory, type Filters } from './filters.js'
 import { queryNews } from './news.js'
 import { PRESETS } from './presets.js'
@@ -123,7 +123,8 @@ export function pickBalanced(
   const now = opts.now ?? Date.now()
   const counts = { ...opts.counts }
   const th = new Map(items.map((a) => [a.id, themeOf(a, opts.themes)]))
-  const pool = items.map((a, i) => ({ a, i, base: relevance(a, re) * freshness(a.publishedAt, now) }))
+  // Stories with a real 💡 context line from Inshorts get a small edge (they make more useful posts).
+  const pool = items.map((a, i) => ({ a, i, base: relevance(a, re) * freshness(a.publishedAt, now) * (hasContextLine(a) ? 1.3 : 1) }))
   const picked: typeof pool = []
   while (picked.length < n) {
     let best: (typeof pool)[number] | undefined

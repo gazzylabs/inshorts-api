@@ -80,11 +80,14 @@ const hashtag = (s: string) => '#' + s.replace(/[^\p{L}\p{N}]+/gu, '_').replace(
  * Builds a Telegram-ready HTML caption. Captions on photos are limited to 1024 chars,
  * so the body is trimmed to fit while keeping title, source and footer intact.
  */
+/** Promo subtitles ("at mint: Tap to know more") carry no information. */
+const PROMO = /\b(tap|click|swipe)\b.{0,20}\b(know|read|see)\s+more\b|^\s*(read|know)\s+more\b/i
+/** True when the story has a real one-line context from Inshorts (shown as the 💡 line). */
+export const hasContextLine = (a: { subtitle?: string | null }) => !!a.subtitle?.trim() && !PROMO.test(a.subtitle)
+
 export function toTelegramHtml(a: Article, opts: TelegramOptions = {}, maxLen = 1024): string {
   const head = `<b>${escapeTg(a.title)}</b>`
-  // Skip promo subtitles ("at mint: Tap to know more") that carry no information.
-  const promo = /\b(tap|click|swipe)\b.{0,20}\b(know|read|see)\s+more\b|^\s*(read|know)\s+more\b/i
-  const extra = opts.subtitle !== false && a.subtitle && !promo.test(a.subtitle) ? `💡 <i>${escapeTg(a.subtitle)}</i>` : ''
+  const extra = opts.subtitle !== false && hasContextLine(a) ? `💡 <i>${escapeTg(a.subtitle!)}</i>` : ''
   const tags =
     opts.hashtags !== false
       ? [...new Set([...a.categories, ...a.tags])].slice(0, 3).map(hashtag).filter((t) => t.length > 1).join(' ')
