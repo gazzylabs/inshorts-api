@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "schedules": {
     "telegram-autopost": {
-      "schedule": "* 8-22 * * *",
+      "schedule": "*/15 8-22 * * *",
       "timezone": "Asia/Kolkata",
       "path": "/v1/telegram/run",
       "requestMethod": "GET"
