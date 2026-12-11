@@ -1,5 +1,5 @@
 import { telegramPayload, type TelegramOptions } from './formats.js'
-import type { Filters } from './filters.js'
+import { keywordRegex, type Filters } from './filters.js'
 import { queryNews } from './news.js'
 import { PRESETS } from './presets.js'
 import type { Store } from './store.js'
@@ -13,6 +13,8 @@ export interface PosterConfig {
   maxPerRun: number
   maxAgeMinutes: number
   backfill: number
+  /** newest = latest stories first (default); best = most relevant to the keywords first. */
+  pick: 'newest' | 'best'
   /** Same filters as the HTTP API (exclude, keywords, sources, …). */
   filters: Filters
   silent: boolean
@@ -54,6 +56,7 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     maxPerRun: Math.min(20, Math.max(1, int(env.TELEGRAM_MAX_PER_RUN, 5))),
     maxAgeMinutes: Math.max(10, int(env.TELEGRAM_MAX_AGE_MIN, 180)),
     backfill: Math.max(0, int(env.TELEGRAM_BACKFILL, 0)),
+    pick: env.TELEGRAM_PICK?.trim().toLowerCase() === 'best' ? 'best' : 'newest',
     silent: bool(env.TELEGRAM_SILENT, false),
     format: {
       hashtags: bool(env.TELEGRAM_HASHTAGS, true),
@@ -177,11 +180,16 @@ export async function runPoster(cfg: PosterConfig, store: Store, opts: { dryRun:
 
   const freshIds = new Set(await store.filterNew(candidates.map((a) => a.id)))
   const pending = candidates.filter((a) => freshIds.has(a.id))
-  const batch = pending.slice(-cfg.maxPerRun) // newest N, still posted oldest → newest
+  const batch =
+    cfg.pick === 'best'
+      ? pickBest(pending, cfg.filters.keywords ?? [], cfg.maxPerRun)
+      : pending.slice(-cfg.maxPerRun) // newest N, still posted oldest → newest
   report.skipped += pending.length - batch.length
   // Anything older than this batch is now stale: mark it so we don't trickle old news later.
-  if (!opts.dryRun && pending.length > batch.length)
-    await store.markPosted(pending.slice(0, pending.length - batch.length).map((a) => a.id))
+  if (!opts.dryRun && pending.length > batch.length) {
+    const chosen = new Set(batch.map((a) => a.id))
+    await store.markPosted(pending.filter((a) => !chosen.has(a.id)).map((a) => a.id))
+  }
 
   if (opts.dryRun) {
     report.preview = batch.map((a) => telegramPayload(a, cfg.format))
@@ -204,4 +212,24 @@ export async function runPoster(cfg: PosterConfig, store: Store, opts: { dryRun:
     await sleep(1100) // stay well under Telegram's ~20 msgs/min per channel
   }
   return report
+}
+
+/**
+ * Relevance: distinct keywords in the headline count 3×, in the body 1×; Inshorts' score breaks ties,
+ * then recency. Returns the top `n`, in chronological order.
+ */
+export function relevance(a: Article, re: RegExp | null): number {
+  if (!re) return 0
+  const g = new RegExp(re.source, 'giu')
+  const hits = (text: string) => new Set([...text.matchAll(g)].map((m) => m[0].toLowerCase().replace(/\s+/g, ' '))).size
+  return hits(a.title) * 3 + hits(a.content)
+}
+
+export function pickBest(items: Article[], keywords: string[], n: number): Article[] {
+  const re = keywordRegex(keywords)
+  const ranked = items
+    .map((a, i) => ({ a, i, r: relevance(a, re) }))
+    .sort((x, y) => y.r - x.r || (y.a.score ?? 0) - (x.a.score ?? 0) || y.i - x.i)
+    .slice(0, n)
+  return ranked.sort((x, y) => x.i - y.i).map((x) => x.a)
 }

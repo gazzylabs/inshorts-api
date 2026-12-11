@@ -3,7 +3,7 @@
  *   npm run test:telegram
  */
 import { memoryStore } from '../src/lib/store.js'
-import { configFromEnv, runPoster } from '../src/lib/telegram.js'
+import { configFromEnv, pickBest, runPoster } from '../src/lib/telegram.js'
 
 let failures = 0
 const ok = (c: unknown, m: string) => (console.log(`${c ? '✔' : '✘'} ${m}`), c || failures++)
@@ -104,6 +104,15 @@ ok(msg.includes('no stories found'), 'unknown topic → throws with a helpful me
 // 9. one bad category among good ones → posts, but reports it
 r = await runPoster({ ...cfg, categories: ['all', 'zzqxnotatopic'] }, store, { dryRun: true })
 ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reported in sourceErrors')
+
+// pick=best: most keyword-relevant story wins, regardless of recency; result stays chronological
+{
+  const mk = (id: string, title: string, content = '', score = 400) => ({ id, title, content, score }) as any
+  const items = [mk('a', 'Sensex, Nifty rally as RBI cuts repo rate'), mk('b', 'Minister inaugurates bridge'), mk('c', 'Mutual fund SIP inflows hit record', 'investors'), mk('d', 'Actor launches café')]
+  const best = pickBest(items, ['sensex', 'nifty', 'rbi', 'repo rate', 'mutual fund', 'sip', 'investor'], 2)
+  ok(best.map((x: any) => x.id).join(',') === 'a,c', `pick=best → ${best.map((x: any) => x.id).join(',')} (expected a,c)`)
+  ok(configFromEnv({ TELEGRAM_PICK: 'best' }).pick === 'best' && configFromEnv({}).pick === 'newest', 'TELEGRAM_PICK parsed, default newest')
+}
 
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')
 process.exit(failures ? 1 : 0)
