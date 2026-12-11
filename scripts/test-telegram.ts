@@ -4,7 +4,7 @@
  */
 import { memoryStore } from '../src/lib/store.js'
 import { publishedLabel, toTelegramHtml } from '../src/lib/formats.js'
-import { configFromEnv, pickBest, runPoster } from '../src/lib/telegram.js'
+import { configFromEnv, inQuietHours, parseQuiet, pickBest, runPoster } from '../src/lib/telegram.js'
 
 let failures = 0
 const ok = (c: unknown, m: string) => (console.log(`${c ? '✔' : '✘'} ${m}`), c || failures++)
@@ -132,6 +132,48 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   const base = { id: 'x', title: 'T', content: 'Body', categories: [], tags: [], source: { name: null, url: null }, publishedAt: null } as any
   ok(!toTelegramHtml({ ...base, subtitle: 'at mint: Tap to know more' }).includes('💡'), 'promo subtitle dropped')
   ok(toTelegramHtml({ ...base, subtitle: 'Its monthly players tripled to 15 mn in 5 months' }).includes('💡'), 'real subtitle kept')
+}
+
+// stream mode: posts oldest-first N per run and leaves the rest for later runs (nothing dropped)
+{
+  mode = 'ok'
+  const st = memoryStore()
+  const scfg = { ...configFromEnv({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '@x', TELEGRAM_CATEGORIES: 'all', TELEGRAM_PICK: 'stream', TELEGRAM_MAX_PER_RUN: '2', TELEGRAM_MAX_AGE_MIN: '600' }) }
+  const persistent = { ...st, persistent: true }
+  await runPoster(scfg, persistent, { dryRun: false }) // seeds
+  const seededIds = new Set<string>()
+  // un-mark 5 stories so they look new
+  const probe = await runPoster(scfg, persistent, { dryRun: true })
+  ok(probe.posted.length === 0, 'stream: nothing new right after seeding')
+  calls.length = 0
+  const fresh = memoryStore()
+  const p2 = { ...fresh, persistent: true }
+  await p2.setFlag('seeded:@x')
+  const r1 = await runPoster(scfg, p2, { dryRun: false })
+  const r2 = await runPoster(scfg, p2, { dryRun: false })
+  r1.posted.forEach((x) => seededIds.add(x.id))
+  ok(r1.posted.length === 2 && r2.posted.length === 2 && r2.posted.every((x) => !seededIds.has(x.id)), `stream: run1 ${r1.posted.length}, run2 ${r2.posted.length} different stories`)
+  r2.posted.forEach((x) => seededIds.add(x.id))
+  const r3 = await runPoster(scfg, p2, { dryRun: false })
+  ok(r1.skipped === 0 && r3.posted.length === 2 && r3.posted.every((x) => !seededIds.has(x.id)), `stream: leftovers kept → run3 posts ${r3.posted.length} more`)
+  // lock: a second concurrent run is turned away
+  let held = false
+  const locking = { ...p2, lock: async () => (held ? false : (held = true)), unlock: async () => void (held = false) }
+  held = true
+  const busy = await runPoster(scfg, locking, { dryRun: false })
+  ok(busy.busy === true && busy.posted.length === 0, 'locked run → busy, posts nothing')
+  held = false
+  const free = await runPoster(scfg, locking, { dryRun: false })
+  ok(!free.busy && !held, 'lock released after a run')
+}
+
+// quiet hours 23-8 IST
+{
+  const q = parseQuiet('23-8')
+  const at = (iso: string) => inQuietHours(q, 'Asia/Kolkata', new Date(iso))
+  ok(at('2026-12-11T17:31:00Z') && at('2026-12-11T02:29:00Z') && !at('2026-12-11T02:30:00Z') && !at('2026-12-11T17:29:00Z'),
+    'quiet 23-8 IST: 23:01 & 07:59 quiet, 08:00 & 22:59 open')
+  ok(parseQuiet('nonsense') === undefined && parseQuiet('8-8') === undefined, 'bad quiet hours ignored')
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')

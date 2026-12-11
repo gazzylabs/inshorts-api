@@ -11,6 +11,9 @@ export interface Store {
   markPosted(ids: string[]): Promise<void>
   getFlag(key: string): Promise<boolean>
   setFlag(key: string): Promise<void>
+  /** Short-lived mutual exclusion so overlapping scheduled runs can't double-post. Optional. */
+  lock?(key: string, ttlSeconds: number): Promise<boolean>
+  unlock?(key: string): Promise<void>
 }
 
 const TTL_SECONDS = 14 * 24 * 3600
@@ -47,6 +50,13 @@ export function redisStore(url: string, token: string, ns: string): Store {
     },
     async setFlag(key) {
       await call([['SET', `${ns}:flag:${key}`, '1']])
+    },
+    async lock(key, ttlSeconds) {
+      const [v] = await call([['SET', `${ns}:lock:${key}`, '1', 'NX', 'EX', ttlSeconds]])
+      return v === 'OK'
+    },
+    async unlock(key) {
+      await call([['DEL', `${ns}:lock:${key}`]])
     },
   }
 }

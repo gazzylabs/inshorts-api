@@ -13,8 +13,14 @@ export interface PosterConfig {
   maxPerRun: number
   maxAgeMinutes: number
   backfill: number
-  /** newest = latest stories first (default); best = most relevant to the keywords first. */
-  pick: 'newest' | 'best'
+  /**
+   * newest = latest N each run, older unposted ones are dropped (default);
+   * best = most relevant (× freshness) N each run, the rest dropped;
+   * stream = every new story, oldest first, N per run; leftovers wait for the next run (real-time feed).
+   */
+  pick: 'newest' | 'best' | 'stream'
+  /** [startHour, endHour) in format.timeZone (or UTC) during which nothing is posted, e.g. [23, 8]. */
+  quietHours?: [number, number]
   /** Same filters as the HTTP API (exclude, keywords, sources, …). */
   filters: Filters
   silent: boolean
@@ -31,6 +37,27 @@ const csv = (v: string | undefined) =>
         .map((s) => s.trim())
         .filter(Boolean)
     : undefined
+
+/** "23-8" → [23, 8]; anything else → undefined. */
+export function parseQuiet(v: string | undefined): [number, number] | undefined {
+  const m = v?.trim().match(/^(\d{1,2})\s*-\s*(\d{1,2})$/)
+  if (!m) return undefined
+  const a = Number(m[1]), b = Number(m[2])
+  return a <= 23 && b <= 23 && a !== b ? [a, b] : undefined
+}
+
+/** True when `now` falls in [start, end) hours of `timeZone` (wrapping past midnight). */
+export function inQuietHours(q: [number, number] | undefined, timeZone: string | undefined, now = new Date()): boolean {
+  if (!q) return false
+  let h: number
+  try {
+    h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: timeZone || 'UTC', hour: '2-digit', hourCycle: 'h23' }).format(now))
+  } catch {
+    h = now.getUTCHours()
+  }
+  const [a, b] = q
+  return a < b ? h >= a && h < b : h >= a || h < b
+}
 
 export function configFromEnv(env: Record<string, string | undefined>): PosterConfig {
   const presetName = env.TELEGRAM_PRESET?.trim().toLowerCase()
@@ -56,7 +83,8 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     maxPerRun: Math.min(20, Math.max(1, int(env.TELEGRAM_MAX_PER_RUN, 5))),
     maxAgeMinutes: Math.max(10, int(env.TELEGRAM_MAX_AGE_MIN, 180)),
     backfill: Math.max(0, int(env.TELEGRAM_BACKFILL, 0)),
-    pick: env.TELEGRAM_PICK?.trim().toLowerCase() === 'best' ? 'best' : 'newest',
+    quietHours: parseQuiet(env.TELEGRAM_QUIET_HOURS),
+    pick: (['best', 'stream'] as const).find((p) => p === env.TELEGRAM_PICK?.trim().toLowerCase()) ?? 'newest',
     silent: bool(env.TELEGRAM_SILENT, false),
     format: {
       hashtags: bool(env.TELEGRAM_HASHTAGS, true),
@@ -121,10 +149,28 @@ export interface RunReport {
   failed: { id: string; title: string; error: string }[]
   preview?: ReturnType<typeof telegramPayload>[]
   stoppedEarly?: string
+  /** Inside TELEGRAM_QUIET_HOURS, so this run did nothing. */
+  quiet?: boolean
+  /** Another run held the lock, so this one did nothing. */
+  busy?: boolean
   sourceErrors?: { category: string; error: string }[]
 }
 
 export async function runPoster(cfg: PosterConfig, store: Store, opts: { dryRun: boolean }): Promise<RunReport> {
+  if (!opts.dryRun && inQuietHours(cfg.quietHours, cfg.format.timeZone))
+    return { dryRun: false, store: store.kind, seeded: false, candidates: 0, posted: [], skipped: 0, failed: [], quiet: true }
+  if (opts.dryRun || !store.lock) return runPosterUnlocked(cfg, store, opts)
+  // Frequent schedules can overlap (e.g. platform jitter); only one run may post at a time.
+  if (!(await store.lock('run', 120)))
+    return { dryRun: false, store: store.kind, seeded: false, candidates: 0, posted: [], skipped: 0, failed: [], busy: true }
+  try {
+    return await runPosterUnlocked(cfg, store, opts)
+  } finally {
+    await store.unlock?.('run').catch(() => {})
+  }
+}
+
+async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun: boolean }): Promise<RunReport> {
   if (!opts.dryRun && (!cfg.token || !cfg.chatId)) throw new Error('TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required')
   if (!opts.dryRun && !store.persistent)
     throw new Error('A persistent store is required to avoid duplicate posts (configure Upstash/Vercel KV, or use the CLI file store)')
@@ -187,10 +233,12 @@ export async function runPoster(cfg: PosterConfig, store: Store, opts: { dryRun:
   const batch =
     cfg.pick === 'best'
       ? pickBest(pending, cfg.filters.keywords ?? [], cfg.maxPerRun)
-      : pending.slice(-cfg.maxPerRun) // newest N, still posted oldest → newest
-  report.skipped += pending.length - batch.length
+      : cfg.pick === 'stream'
+        ? pending.slice(0, cfg.maxPerRun) // oldest first; the rest are posted by the next runs
+        : pending.slice(-cfg.maxPerRun) // newest N, still posted oldest → newest
+  if (cfg.pick !== 'stream') report.skipped += pending.length - batch.length
   // Anything older than this batch is now stale: mark it so we don't trickle old news later.
-  if (!opts.dryRun && pending.length > batch.length) {
+  if (!opts.dryRun && cfg.pick !== 'stream' && pending.length > batch.length) {
     const chosen = new Set(batch.map((a) => a.id))
     await store.markPosted(pending.filter((a) => !chosen.has(a.id)).map((a) => a.id))
   }
