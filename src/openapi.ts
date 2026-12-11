@@ -1,3 +1,5 @@
+import { PRESETS } from './lib/presets.js'
+
 const langParam = { name: 'lang', in: 'query', schema: { type: 'string', enum: ['en', 'hi'], default: 'en' }, description: 'English or Hindi' }
 const limit = (def: number, max: number) => ({ name: 'limit', in: 'query', schema: { type: 'integer', default: def, minimum: 1, maximum: max } })
 const page = { name: 'page', in: 'query', schema: { type: 'integer', default: 1, minimum: 1 } }
@@ -71,10 +73,11 @@ const csvList = (name: string, description: string, example?: string) => ({
 
 /** Filters accepted by every list endpoint. */
 const filterParams = [
-  { name: 'preset', in: 'query', schema: { type: 'string', enum: ['wealth', 'markets', 'personal-finance', 'startups', 'tech'] }, description: 'Ready-made bundle of categories + filters (see `/v1/presets`). Any other parameter overrides it.' },
+  { name: 'preset', in: 'query', schema: { type: 'string', enum: Object.keys(PRESETS) }, description: 'Ready-made bundle of categories + filters (see `/v1/presets`). Any other parameter overrides it.' },
   csvList('exclude', 'Drop stories in any of these categories/tags.', 'politics,entertainment,sports'),
   csvList('tags', 'Keep only stories having at least one of these categories/tags.', 'finance,banks_financials'),
   csvList('keywords', 'Keep only stories whose title/summary mention one of these words or phrases. Whole-word match, simple plurals included (`stock` → stocks); end a word with `*` for prefix match (`invest*`).', 'sensex,nifty,ipo,mutual fund'),
+  { name: 'min_relevance', in: 'query', schema: { type: 'integer', minimum: 0, maximum: 50 }, description: 'With `keywords`: minimum relevance (3 × distinct keywords in the headline + distinct keywords in the summary). `3` = a keyword in the headline or three in the summary.' },
   csvList('exclude_keywords', 'Drop stories mentioning any of these words or phrases.', 'crypto,betting'),
   csvList('sources', 'Only these publishers (case-insensitive, partial match).', 'Moneycontrol,Reuters,Livemint'),
   csvList('exclude_sources', 'Never these publishers.'),

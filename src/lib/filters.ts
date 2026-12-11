@@ -8,6 +8,11 @@ export interface Filters {
   tags?: string[]
   /** Keep only articles whose title/summary mention at least one of these words or phrases. */
   keywords?: string[]
+  /**
+   * With `keywords`: minimum relevance = 3 × distinct keywords in the headline + distinct keywords in the summary.
+   * 3 means "a keyword in the headline, or three different ones in the summary".
+   */
+  minRelevance?: number
   /** Drop articles whose title/summary mention any of these words or phrases. */
   excludeKeywords?: string[]
   /** Keep only these publishers (case-insensitive, partial match: "mint" matches "Livemint"). */
@@ -69,11 +74,20 @@ export function keywordRegex(words: string[]): RegExp | null {
 const articleTags = (a: Article) => new Set([...a.categories, ...a.tags].map(normTag))
 const text = (a: Article) => `${a.title}\n${a.subtitle ?? ''}\n${a.content}`
 
+/** Distinct keyword matches: headline counts 3×, subtitle + summary 1×. */
+export function keywordScore(a: Pick<Article, 'title' | 'content'> & { subtitle?: string | null }, re: RegExp | null): number {
+  if (!re) return 0
+  const g = new RegExp(re.source, 'giu')
+  const hits = (s: string) => new Set([...s.matchAll(g)].map((m) => m[0].toLowerCase().replace(/\s+/g, ' '))).size
+  return hits(a.title) * 3 + hits(`${a.subtitle ?? ''}\n${a.content}`)
+}
+
 export function hasNarrowingFilters(f: Filters): boolean {
   return !!(
     f.exclude?.length ||
     f.tags?.length ||
     f.keywords?.length ||
+    f.minRelevance ||
     f.excludeKeywords?.length ||
     f.sources?.length ||
     f.excludeSources?.length ||
@@ -111,6 +125,7 @@ export function applyFilters(list: Article[], f: Filters): Article[] {
     if (include || excludeKw) {
       const t = text(a)
       if (include && !include.test(t)) return false
+      if (include && f.minRelevance && keywordScore(a, include) < f.minRelevance) return false
       if (excludeKw && excludeKw.test(t)) return false
     }
     if (srcIn.length && !srcMatch(a.source.name, srcIn)) return false

@@ -39,7 +39,47 @@ export const MARKET_TICK = ['sensex', 'nifty', 'mcap', 'market cap', 'share pric
 /** Grim or tabloid stories that slip into business/tech sections. */
 export const GRIM = ['killed', 'dead', 'death', 'dies', 'died', 'murder', 'suicide', 'rape', 'arrested', 'accident', 'attack']
 
+/** Scams, crime, enforcement and mishaps: news about money, but not useful for building wealth. */
+export const INCIDENTS = [
+  'fraud', 'fraudster', 'fraudulent', 'scam', 'scammer', 'scammed', 'cyber fraud', 'cybercrime', 'phishing', 'ponzi', 'duped', 'cheating', 'cheated',
+  'money laundering', 'laundering', 'arrest', 'arrested', 'police', 'raid', 'searches', 'probe', 'probing', 'chargesheet', 'fir', 'bail', 'jail', 'custody',
+  'cbi', 'ed', 'enforcement directorate', 'look out circular', 'absconding', 'fugitive', 'theft', 'stolen', 'robbery', 'hack', 'hacked', 'breach',
+  'outage', 'glitch', 'fake', 'counterfeit', 'penalty', 'penalised', 'fined', 'violation',
+]
+/** Day-to-day market noise (not long-term insight). */
+export const DAILY_TICKS = ['sensex', 'nifty', 'intraday', 'closing bell', 'opening bell', 'top gainers', 'top losers', 'stocks to watch', 'stocks to buy', 'target price', 'buy or sell']
+
 export const PRESETS: Record<string, Preset> = {
+  'wealth-building': {
+    label: 'Wealth building',
+    description:
+      'Personal finance & wealth building: saving, budgeting, money habits, financial literacy, long-term investing, India finance, wealth management, business, startups and valuations. No scams, crime, enforcement news, daily market ticks, politics or entertainment.',
+    categories: ['finance', 'banking', 'personal_finance', 'business', 'startup'],
+    filters: {
+      exclude: [...NOISE, 'politics'],
+      keywords: [
+        // personal finance, saving & budgeting
+        'personal finance', 'savings', 'saving', 'save money', 'budget', 'budgeting', 'emergency fund', 'expenses', 'salary', 'income',
+        'tax', 'income tax', 'tax saving', 'itr', 'gst', 'ppf', 'nps', 'epf', 'pension', 'retirement', 'retire', 'fixed deposit', 'fd rate',
+        'interest rate', 'repo rate', 'rate cut', 'rate hike', 'inflation', 'home loan', 'loan', 'emi', 'credit card', 'credit score', 'cibil',
+        'insurance', 'term insurance', 'health insurance', 'financial literacy', 'financial planning', 'money management', 'financial advisor',
+        // long-term investing
+        'invest', 'investing', 'investment', 'investor', 'mutual fund', 'sip', 'index fund', 'etf', 'portfolio', 'asset allocation',
+        'diversification', 'compounding', 'long-term', 'long term', 'returns', 'dividend', 'equity', 'equities', 'bond', 'gold', 'real estate', 'sebi', 'ipo',
+        // wealth
+        'wealth', 'wealth management', 'wealth creation', 'net worth', 'billionaire', 'richest', 'family office', 'hni',
+        // business, India finance, startups & valuations
+        'valuation', 'valued', 'unicorn', 'funding', 'raises', 'raised', 'series a', 'series b', 'series c', 'seed round', 'startup', 'founder',
+        'acquisition', 'acquires', 'merger', 'listing', 'revenue', 'profit', 'earnings', 'quarterly results', 'economy', 'gdp', 'rbi', 'fiscal',
+        // how headlines abbreviate them
+        'mf', 'fd', 'epfo', 'pf', 'sif', 'amc', 'nbfc', 'fintech', 'interest', 'post office', 'small savings', 'senior citizen', 'insurer',
+        'fund manager', 'fund house', 'vc fund', 'inflows', 'outflows', 'bonds',
+      ],
+      minRelevance: 3,
+      excludeKeywords: [...INCIDENTS, ...DAILY_TICKS, ...GRIM, 'rahul gandhi', 'felicitates', 'backlash', 'scandal', 'controversy', 'slams', 'criticises'],
+      dedupe: true,
+    },
+  },
   ideas: {
     label: 'Business, ideas & curiosity',
     description: 'How companies, founders and technology work: business moves, startups, AI, science and explainers. Leaves out daily stock-market ticks, politics, entertainment, sports and crime.',

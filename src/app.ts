@@ -104,6 +104,7 @@ function readQuery(c: Context) {
     exclude: list(c, 'exclude', 'exclude_categories') ?? pf.exclude,
     tags: list(c, 'tags') ?? pf.tags,
     keywords: list(c, 'keywords') ?? pf.keywords,
+    minRelevance: c.req.query('min_relevance') ? int(c, 'min_relevance', 0, 0, 50) : pf.minRelevance,
     excludeKeywords: list(c, 'exclude_keywords') ?? pf.excludeKeywords,
     sources: list(c, 'sources') ?? pf.sources,
     excludeSources: list(c, 'exclude_sources') ?? pf.excludeSources,

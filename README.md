@@ -21,7 +21,7 @@ CORS is open, and you don't need an account or key.
 - **Topics:** live topics such as `FINANCE`, `banking`, `personal_finance` and `cricket`.
 - **Multi-category feeds:** `?category=finance,business,startup` merges them newest first.
 - **Filters:** keywords, excluded keywords, excluded categories, tags, publishers, time windows, images only, important only, duplicate merging, sorting and lighter responses.
-- **Presets:** ready-made bundles like `business-wealth` (company money moves), `ideas` (business, ideas & curiosity), `wealth`, `markets`, `personal-finance`, `startups` and `tech`. Any parameter you add overrides the preset.
+- **Presets:** ready-made bundles like `wealth-building` (personal finance, saving, long-term investing, startups & valuations; no scams or market ticks), `business-wealth` (company money moves), `ideas` (business, ideas & curiosity), `wealth`, `markets`, `personal-finance`, `startups` and `tech`. Any parameter you add overrides the preset.
 - **Formats:**
   - JSON
   - RSS 2.0 with images

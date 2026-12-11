@@ -1,5 +1,5 @@
 import { telegramPayload, type TelegramOptions } from './formats.js'
-import { keywordRegex, type Filters } from './filters.js'
+import { keywordRegex, keywordScore, type Filters } from './filters.js'
 import { queryNews } from './news.js'
 import { PRESETS } from './presets.js'
 import type { Store } from './store.js'
@@ -73,6 +73,7 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
       exclude: csv(env.TELEGRAM_EXCLUDE) ?? pf.exclude,
       tags: csv(env.TELEGRAM_TAGS) ?? pf.tags,
       keywords: csv(env.TELEGRAM_KEYWORDS) ?? pf.keywords,
+      minRelevance: env.TELEGRAM_MIN_RELEVANCE ? Math.max(0, int(env.TELEGRAM_MIN_RELEVANCE, 0)) : pf.minRelevance,
       excludeKeywords: csv(env.TELEGRAM_EXCLUDE_KEYWORDS) ?? pf.excludeKeywords,
       sources: csv(env.TELEGRAM_SOURCES) ?? pf.sources,
       excludeSources: csv(env.TELEGRAM_EXCLUDE_SOURCES) ?? pf.excludeSources,
@@ -271,12 +272,7 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
  * (half-life 4h) so a slightly less relevant but newer story beats a stale one. Inshorts' score
  * breaks ties, then recency. Returns the top `n`, in chronological order.
  */
-export function relevance(a: Article, re: RegExp | null): number {
-  if (!re) return 0
-  const g = new RegExp(re.source, 'giu')
-  const hits = (text: string) => new Set([...text.matchAll(g)].map((m) => m[0].toLowerCase().replace(/\s+/g, ' '))).size
-  return hits(a.title) * 3 + hits(a.content)
-}
+export const relevance = (a: Article, re: RegExp | null): number => keywordScore(a, re)
 
 /** Freshness weight: a story loses half its weight every `halfLifeHours`. */
 export const freshness = (publishedAt: string | null | undefined, now: number, halfLifeHours = 4) => {
