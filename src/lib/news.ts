@@ -73,7 +73,8 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
   const need = skip + q.limit
   let collected: Article[] = []
   let exhausted = false
-  const chunks: { offset: string; from: number }[] = []
+  // Each chunk's stories as a re-read from its offset would list them (consecutive chunks can overlap).
+  const chunks: { offset: string; ids: string[] }[] = []
   // Fixed chunk size: upstream returns slightly different sets for different max_limit values,
   // so a constant chunk keeps page 1 / page 2 / cursor pages consistent (and cache-friendly).
   const CHUNK = 50
@@ -81,7 +82,7 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
   for (let i = 0; i < maxCalls && collected.length < need; i++) {
     const { items, minNewsId } = await fetchFeed(q.lang, r.feed, CHUNK, cursor)
     const fresh = items.map((x) => normalize(x, q.lang))
-    chunks.push({ offset: cursor ?? '', from: collected.length })
+    chunks.push({ offset: cursor ?? '', ids: uniq(fresh).map((a) => a.id) })
     collected = uniq([...collected, ...fresh])
     const next = minNewsId ?? fresh.at(-1)?.id
     if (!fresh.length || !next || next === cursor) {
@@ -93,8 +94,12 @@ async function cursorFeed(q: NewsQuery, r: Extract<Resolved, { kind: 'feed' }>):
   out.push(...collected.slice(skip, skip + q.limit))
   const hasMore = !exhausted || collected.length > skip + q.limit
   const end = skip + q.limit
-  const at = [...chunks].reverse().find((c) => c.from <= end)
-  const nextCursor = !hasMore || !out.length ? null : end >= collected.length ? `${cursor ?? ''}~0` : at ? `${at.offset}~${end - at.from}` : null
+  // Point the cursor at the first story of the next page, inside the first chunk that contains it.
+  // (Using merged positions would be off by the number of stories two chunks share.)
+  const nextId = collected[end]?.id
+  const at = nextId ? chunks.find((c) => c.ids.includes(nextId)) : undefined
+  const nextCursor =
+    !hasMore || !out.length ? null : end >= collected.length ? `${cursor ?? ''}~0` : at ? `${at.offset}~${at.ids.indexOf(nextId!)}` : null
   return {
     category: cat,
     articles: out,
