@@ -3,6 +3,7 @@
  *   npm run test:telegram
  */
 import { memoryStore } from '../src/lib/store.js'
+import { publishedLabel, toTelegramHtml } from '../src/lib/formats.js'
 import { configFromEnv, pickBest, runPoster } from '../src/lib/telegram.js'
 
 let failures = 0
@@ -112,6 +113,25 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   const best = pickBest(items, ['sensex', 'nifty', 'rbi', 'repo rate', 'mutual fund', 'sip', 'investor'], 2)
   ok(best.map((x: any) => x.id).join(',') === 'a,c', `pick=best → ${best.map((x: any) => x.id).join(',')} (expected a,c)`)
   ok(configFromEnv({ TELEGRAM_PICK: 'best' }).pick === 'best' && configFromEnv({}).pick === 'newest', 'TELEGRAM_PICK parsed, default newest')
+}
+
+// freshness: a 10-hour-old story with more keywords loses to a 1-hour-old one with fewer
+{
+  const now = Date.parse('2026-12-11T09:00:00Z')
+  const kw = ['sensex', 'nifty', 'rupee', 'rbi', 'gold', 'etf']
+  const old = { id: 'old', title: 'Sensex, Nifty fall; rupee weakens as RBI acts', content: '', score: 400, publishedAt: '2026-12-10T23:00:00Z' } as any
+  const fresh = { id: 'new', title: 'Gold ETFs slide', content: '', score: 400, publishedAt: '2026-12-11T08:00:00Z' } as any
+  const [w] = pickBest([old, fresh], kw, 1, now)
+  ok(w.id === 'new', `fresher story wins over stale one → ${w.id}`)
+  const lbl = publishedLabel('2026-12-11T06:27:50Z', 'Asia/Kolkata')
+  ok(lbl === '11 Dec, 11:57 AM IST', `published label → "${lbl}"`)
+  ok(publishedLabel('2026-12-11T06:27:50Z', undefined) === null && publishedLabel('2026-12-11T06:27:50Z', 'Not/AZone') === null, 'no label without a valid zone')
+}
+
+{
+  const base = { id: 'x', title: 'T', content: 'Body', categories: [], tags: [], source: { name: null, url: null }, publishedAt: null } as any
+  ok(!toTelegramHtml({ ...base, subtitle: 'at mint: Tap to know more' }).includes('💡'), 'promo subtitle dropped')
+  ok(toTelegramHtml({ ...base, subtitle: 'Its monthly players tripled to 15 mn in 5 months' }).includes('💡'), 'real subtitle kept')
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')

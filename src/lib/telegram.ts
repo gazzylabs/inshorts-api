@@ -61,6 +61,7 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     format: {
       hashtags: bool(env.TELEGRAM_HASHTAGS, true),
       subtitle: bool(env.TELEGRAM_SUBTITLE, true),
+      timeZone: env.TELEGRAM_TIMEZONE?.trim() || undefined,
       footer: env.TELEGRAM_FOOTER || undefined,
     },
   }
@@ -218,8 +219,9 @@ export async function runPoster(cfg: PosterConfig, store: Store, opts: { dryRun:
 }
 
 /**
- * Relevance: distinct keywords in the headline count 3×, in the body 1×; Inshorts' score breaks ties,
- * then recency. Returns the top `n`, in chronological order.
+ * Relevance: distinct keywords in the headline count 3×, in the body 1×, weighted by freshness
+ * (half-life 4h) so a slightly less relevant but newer story beats a stale one. Inshorts' score
+ * breaks ties, then recency. Returns the top `n`, in chronological order.
  */
 export function relevance(a: Article, re: RegExp | null): number {
   if (!re) return 0
@@ -228,10 +230,17 @@ export function relevance(a: Article, re: RegExp | null): number {
   return hits(a.title) * 3 + hits(a.content)
 }
 
-export function pickBest(items: Article[], keywords: string[], n: number): Article[] {
+/** Freshness weight: a story loses half its weight every `halfLifeHours`. */
+export const freshness = (publishedAt: string | null | undefined, now: number, halfLifeHours = 4) => {
+  const t = publishedAt ? Date.parse(publishedAt) : NaN
+  if (Number.isNaN(t)) return 0.5
+  return 0.5 ** (Math.max(0, now - t) / 3_600_000 / halfLifeHours)
+}
+
+export function pickBest(items: Article[], keywords: string[], n: number, now = Date.now()): Article[] {
   const re = keywordRegex(keywords)
   const ranked = items
-    .map((a, i) => ({ a, i, r: relevance(a, re) }))
+    .map((a, i) => ({ a, i, r: relevance(a, re) * freshness(a.publishedAt, now) }))
     .sort((x, y) => y.r - x.r || (y.a.score ?? 0) - (x.a.score ?? 0) || y.i - x.i)
     .slice(0, n)
   return ranked.sort((x, y) => x.i - y.i).map((x) => x.a)

@@ -54,6 +54,24 @@ export interface TelegramOptions {
   footer?: string
   /** Include Inshorts' extra context line (default true). */
   subtitle?: boolean
+  /** IANA zone for the "🕒 published" line, e.g. Asia/Kolkata. Omit to leave the line out. */
+  timeZone?: string
+}
+
+/** "11 Dec, 11:57 AM IST" in the given zone; null when the time or zone is missing/invalid. */
+export function publishedLabel(iso: string | null | undefined, timeZone?: string): string | null {
+  if (!iso || !timeZone) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  try {
+    const parts = new Intl.DateTimeFormat('en-IN', { timeZone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short' }).formatToParts(d)
+    const get = (t: string) => parts.find((x) => x.type === t)?.value ?? ''
+    let tz = get('timeZoneName')
+    if (timeZone === 'Asia/Kolkata' || timeZone === 'Asia/Calcutta') tz = 'IST'
+    return `${get('day')} ${get('month')}, ${get('hour')}:${get('minute')} ${get('dayPeriod').toUpperCase()} ${tz}`.trim()
+  } catch {
+    return null
+  }
 }
 
 const hashtag = (s: string) => '#' + s.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '')
@@ -64,7 +82,9 @@ const hashtag = (s: string) => '#' + s.replace(/[^\p{L}\p{N}]+/gu, '_').replace(
  */
 export function toTelegramHtml(a: Article, opts: TelegramOptions = {}, maxLen = 1024): string {
   const head = `<b>${escapeTg(a.title)}</b>`
-  const extra = opts.subtitle !== false && a.subtitle ? `💡 <i>${escapeTg(a.subtitle)}</i>` : ''
+  // Skip promo subtitles ("at mint: Tap to know more") that carry no information.
+  const promo = /\b(tap|click|swipe)\b.{0,20}\b(know|read|see)\s+more\b|^\s*(read|know)\s+more\b/i
+  const extra = opts.subtitle !== false && a.subtitle && !promo.test(a.subtitle) ? `💡 <i>${escapeTg(a.subtitle)}</i>` : ''
   const tags =
     opts.hashtags !== false
       ? [...new Set([...a.categories, ...a.tags])].slice(0, 3).map(hashtag).filter((t) => t.length > 1).join(' ')
@@ -74,7 +94,8 @@ export function toTelegramHtml(a: Article, opts: TelegramOptions = {}, maxLen = 
     : a.source.name
       ? `📰 ${escapeTg(a.source.name)}`
       : ''
-  const tail = [src, tags, opts.footer ?? ''].filter(Boolean).join('\n')
+  const when = publishedLabel(a.publishedAt, opts.timeZone)
+  const tail = [when ? `🕒 ${when}` : '', src, tags, opts.footer ?? ''].filter(Boolean).join('\n')
 
   // Telegram counts visible characters, not markup; approximate by stripping tags.
   const visible = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, '_').length
