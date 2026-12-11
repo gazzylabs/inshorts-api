@@ -264,5 +264,24 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   ok(cleanTakeaway('"Takeaway: Good for savers"', story) === 'Good for savers.', 'quotes/labels stripped')
 }
 
+// AI model auto-pick and retry when the configured model is retired
+{
+  const story = { id: 'fd2', title: 'CSB Bank revises FD rates', content: 'CSB Bank revised FD rates, offering up to 7.25% for a 1-year tenure.', subtitle: null } as any
+  const used: string[] = []
+  const fake = (async (input: any, init?: any) => {
+    const url = String(input)
+    if (url.endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'whisper-large-v3' }, { id: 'meta-llama/llama-guard-4-12b' }, { id: 'openai/gpt-oss-120b' }, { id: 'qwen/qwen3-32b' }] }))
+    const model = JSON.parse(init.body).model
+    used.push(model)
+    if (model === 'retired-model') return new Response(JSON.stringify({ error: { code: 'model_not_found', message: 'does not exist' } }), { status: 404 })
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'FD savers get up to 7.25% for one year' } }] }))
+  }) as any
+  const auto = await withTakeaway(story, { url: 'https://ai2.test/v1/chat/completions', key: 'k', model: '', timeoutMs: 1000 }, fake)
+  ok(used[0] === 'openai/gpt-oss-120b' && !!auto.subtitle, `auto-picked ${used[0]} (skipped whisper/guard)`)
+  used.length = 0
+  const retried = await withTakeaway(story, { url: 'https://ai3.test/v1/chat/completions', key: 'k', model: 'retired-model', timeoutMs: 1000 }, fake)
+  ok(used.join('>') === 'retired-model>openai/gpt-oss-120b' && !!retried.subtitle, `retired model → retried with ${used[1]}`)
+}
+
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')
 process.exit(failures ? 1 : 0)

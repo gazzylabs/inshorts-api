@@ -245,6 +245,8 @@ export interface RunReport {
   failed: { id: string; title: string; error: string }[]
   preview?: ReturnType<typeof telegramPayload>[]
   stoppedEarly?: string
+  /** Problems with the optional AI takeaway (the posts still went out). */
+  aiIssues?: string[]
   /** Stories skipped because the same news was already posted. */
   repeats?: number
   /** Daily budget state when TELEGRAM_MAX_PER_DAY is set. */
@@ -352,7 +354,8 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
   if (cfg.maxPerDay) {
     const postedToday = await store.getCount(dayKey)
     const allowed = dailyAllowance(cfg.maxPerDay, cfg.quietHours, clock.minutes)
-    room = Math.max(0, Math.min(room, allowed - postedToday))
+    // Dry runs preview the next post even when the current slot is used up (they never post).
+    if (!opts.dryRun) room = Math.max(0, Math.min(room, allowed - postedToday))
     report.budget = { postedToday, allowedNow: allowed, maxPerDay: cfg.maxPerDay }
   }
 
@@ -388,7 +391,8 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
   }
 
   if (opts.dryRun) {
-    report.preview = await Promise.all(batch.map(async (a) => telegramPayload(await withTakeaway(a, cfg.ai), cfg.format)))
+    const note = (m: string) => (report.aiIssues ??= []).push(m)
+    report.preview = await Promise.all(batch.map(async (a) => telegramPayload(await withTakeaway(a, cfg.ai, fetch, note), cfg.format)))
     report.posted = batch.map((a) => ({ id: a.id, title: a.title }))
     return report
   }
@@ -402,7 +406,7 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
       report.skipped++
       continue
     }
-    const r = await sendArticle(cfg.token!, cfg.chatId!, await withTakeaway(a, cfg.ai), cfg)
+    const r = await sendArticle(cfg.token!, cfg.chatId!, await withTakeaway(a, cfg.ai, fetch, (m) => (report.aiIssues ??= []).push(m)), cfg)
     if (r.ok) {
       sent.push(f)
       await store.markPosted([a.id])

@@ -9,6 +9,7 @@ import type { Article } from './types.js'
 export interface AiConfig {
   url: string
   key: string
+  /** Empty = pick automatically from the provider's /models list (survives model retirements). */
   model: string
   timeoutMs: number
 }
@@ -19,7 +20,7 @@ export function aiFromEnv(env: Record<string, string | undefined>): AiConfig | u
   return {
     key,
     url: env.TELEGRAM_AI_URL?.trim() || 'https://api.groq.com/openai/v1/chat/completions',
-    model: env.TELEGRAM_AI_MODEL?.trim() || 'llama-3.3-70b-versatile',
+    model: env.TELEGRAM_AI_MODEL?.trim() || '',
     timeoutMs: 8000,
   }
 }
@@ -45,29 +46,81 @@ export function cleanTakeaway(line: string, a: Pick<Article, 'title' | 'content'
   return s
 }
 
+/** Preference order for automatic model choice: capable, cheap general chat models first. */
+const PREFER = [/gpt-oss-120b/i, /llama-?4.*maverick/i, /llama.*70b/i, /qwen.*(32|30|27)b/i, /gpt-oss-20b/i, /llama-?4.*scout/i, /llama/i, /qwen/i, /gemini.*flash/i, /gpt/i]
+const NOT_CHAT = /whisper|tts|guard|embed|vision|compound|playai|orpheus|distil|safeguard|prompt-guard|image|audio/i
+let autoModel: { url: string; id: string } | null = null
+
+/** Picks a current chat model from the provider's OpenAI-compatible /models list. */
+export async function chooseModel(ai: AiConfig, fetchFn: typeof fetch = fetch): Promise<string | null> {
+  if (autoModel?.url === ai.url) return autoModel.id
+  const res = await fetchFn(ai.url.replace(/\/chat\/completions\/?$/, '/models'), {
+    headers: { Authorization: `Bearer ${ai.key}` },
+    signal: AbortSignal.timeout(ai.timeoutMs),
+  })
+  if (!res.ok) return null
+  const ids = (((await res.json()) as { data?: { id: string; active?: boolean }[] }).data ?? [])
+    .filter((m) => m.active !== false && !NOT_CHAT.test(m.id))
+    .map((m) => m.id)
+  for (const re of PREFER) {
+    const hit = ids.find((id) => re.test(id))
+    if (hit) return (autoModel = { url: ai.url, id: hit }).id
+  }
+  return ids[0] ? (autoModel = { url: ai.url, id: ids[0] }).id : null
+}
+
 /** The story with a 💡 line filled in when it lacks a real one; unchanged if AI is off or fails. */
-export async function withTakeaway(a: Article, ai: AiConfig | undefined, fetchFn: typeof fetch = fetch): Promise<Article> {
+export async function withTakeaway(
+  a: Article,
+  ai: AiConfig | undefined,
+  fetchFn: typeof fetch = fetch,
+  onIssue?: (msg: string) => void,
+): Promise<Article> {
   if (!ai || hasContextLine(a)) return a
   try {
-    const res = await fetchFn(ai.url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${ai.key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: ai.model,
-        temperature: 0.2,
-        max_tokens: 80,
-        messages: [
-          { role: 'system', content: PROMPT },
-          { role: 'user', content: `Headline: ${a.title}\nStory: ${a.content}` },
-        ],
-      }),
-      signal: AbortSignal.timeout(ai.timeoutMs),
-    })
-    if (!res.ok) return a
+    const call = async (model: string) =>
+      fetchFn(ai.url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ai.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          max_tokens: 400, // room for reasoning models; the answer itself is one short line
+          reasoning_effort: /gpt-oss/i.test(model) ? 'low' : undefined,
+          messages: [
+            { role: 'system', content: PROMPT },
+            { role: 'user', content: `Headline: ${a.title}\nStory: ${a.content}` },
+          ],
+        }),
+        signal: AbortSignal.timeout(ai.timeoutMs),
+      })
+    let model = ai.model || (await chooseModel(ai, fetchFn))
+    if (!model) {
+      onIssue?.('AI: could not list models')
+      return a
+    }
+    let res = await call(model)
+    // Model retired or renamed: pick a current one and retry once.
+    if (res.status === 404 || res.status === 400) {
+      const body = await res.clone().text().catch(() => '')
+      if (/model_not_found|decommissioned|does not exist/i.test(body)) {
+        autoModel = null
+        const next = await chooseModel({ ...ai, model: '' }, fetchFn)
+        if (next && next !== model) res = await call((model = next))
+      }
+    }
+    if (!res.ok) {
+      const body = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200)
+      onIssue?.(`AI HTTP ${res.status}: ${body}`)
+      return a
+    }
     const j = (await res.json()) as { choices?: { message?: { content?: string } }[] }
-    const line = cleanTakeaway(j.choices?.[0]?.message?.content ?? '', a)
+    const raw = j.choices?.[0]?.message?.content ?? ''
+    const line = cleanTakeaway(raw, a)
+    if (!line) onIssue?.(`AI line rejected: ${raw.slice(0, 120)}`)
     return line ? { ...a, subtitle: line } : a
-  } catch {
+  } catch (err) {
+    onIssue?.(`AI error: ${(err as Error).message}`)
     return a
   }
 }
