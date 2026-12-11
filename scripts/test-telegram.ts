@@ -5,6 +5,7 @@
 import { memoryStore } from '../src/lib/store.js'
 import { publishedLabel, toTelegramHtml } from '../src/lib/formats.js'
 import { fingerprint, sameStory } from '../src/lib/filters.js'
+import { cleanTakeaway, withTakeaway } from '../src/lib/ai.js'
 import { PRESETS } from '../src/lib/presets.js'
 import { configFromEnv, dailyAllowance, inQuietHours, parseQuiet, pickBalanced, pickBest, runPoster, themeOf, themeRegexes } from '../src/lib/telegram.js'
 
@@ -244,6 +245,23 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   const items = [{ ...base, id: 'promo', title: 'Mutual fund SIP inflows rise', subtitle: 'at mint: Tap to know more' }, { ...base, id: 'ctx', title: 'Mutual fund SIP inflows climb', subtitle: 'SIP flows hit a record ₹31,965 crore' }] as any
   const { picked } = pickBalanced(items, P.filters.keywords!, 1, { themes: th, counts: {}, maxPerTheme: 6, now: Date.parse('2026-12-11T08:10:00Z') })
   ok(picked[0]?.id === 'ctx', `real 💡 line preferred → ${picked[0]?.id}`)
+}
+
+// AI takeaway: fills missing 💡 lines, never invents numbers, never breaks posting
+{
+  const story = { id: 'fd', title: 'CSB Bank revises FD rates', content: 'CSB Bank revised FD rates, offering up to 7.25% for a 1-year tenure on deposits below ₹3 crore.', subtitle: 'at mint: Tap to know more' } as any
+  const ai = { url: 'https://ai.test/v1/chat/completions', key: 'k', model: 'm', timeoutMs: 1000 }
+  const reply = (text: string, status = 200) => (async () => new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), { status })) as any
+  const good = await withTakeaway(story, ai, reply('Savers can lock in up to 7.25% for a year with this FD'))
+  ok(good.subtitle === 'Savers can lock in up to 7.25% for a year with this FD.', `AI line used → "${good.subtitle}"`)
+  ok((await withTakeaway(story, ai, reply('Rates jump to 9.5% next month'))).subtitle === story.subtitle, 'invented number (9.5) rejected')
+  ok((await withTakeaway(story, ai, reply('x', 500))).subtitle === story.subtitle, 'AI error → post unchanged')
+  ok((await withTakeaway(story, ai, (async () => { throw new Error('down') }) as any)).subtitle === story.subtitle, 'AI down → post unchanged')
+  const real = { ...story, subtitle: 'Senior citizens get 0.5% more' }
+  let called = false
+  await withTakeaway(real, ai, (async () => ((called = true), new Response('{}'))) as any)
+  ok(!called, 'real 💡 line kept, AI not called')
+  ok(cleanTakeaway('"Takeaway: Good for savers"', story) === 'Good for savers.', 'quotes/labels stripped')
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')

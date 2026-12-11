@@ -1,3 +1,4 @@
+import { aiFromEnv, withTakeaway, type AiConfig } from './ai.js'
 import { hasContextLine, telegramPayload, type TelegramOptions } from './formats.js'
 import { fingerprint, keywordRegex, keywordScore, sameStory, type Filters } from './filters.js'
 import { queryNews } from './news.js'
@@ -28,6 +29,8 @@ export interface PosterConfig {
   themes?: Record<string, string[]>
   /** Max posts per theme per local day (0 = no cap). Themes with fewer posts today are also preferred. */
   maxPerTheme: number
+  /** Optional AI takeaway for stories without a real 💡 line (TELEGRAM_AI_KEY). */
+  ai?: AiConfig
   /** [startHour, endHour) in format.timeZone (or UTC) during which nothing is posted, e.g. [23, 8]. */
   quietHours?: [number, number]
   /** Same filters as the HTTP API (exclude, keywords, sources, …). */
@@ -174,6 +177,7 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     maxPerDay: Math.max(0, int(env.TELEGRAM_MAX_PER_DAY, 0)),
     themes: preset?.themes,
     maxPerTheme: Math.max(0, int(env.TELEGRAM_MAX_PER_THEME, 0)),
+    ai: aiFromEnv(env),
     pick: (['best', 'stream'] as const).find((p) => p === env.TELEGRAM_PICK?.trim().toLowerCase()) ?? 'newest',
     silent: bool(env.TELEGRAM_SILENT, false),
     format: {
@@ -384,7 +388,7 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
   }
 
   if (opts.dryRun) {
-    report.preview = batch.map((a) => telegramPayload(a, cfg.format))
+    report.preview = await Promise.all(batch.map(async (a) => telegramPayload(await withTakeaway(a, cfg.ai), cfg.format)))
     report.posted = batch.map((a) => ({ id: a.id, title: a.title }))
     return report
   }
@@ -398,7 +402,7 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
       report.skipped++
       continue
     }
-    const r = await sendArticle(cfg.token!, cfg.chatId!, a, cfg)
+    const r = await sendArticle(cfg.token!, cfg.chatId!, await withTakeaway(a, cfg.ai), cfg)
     if (r.ok) {
       sent.push(f)
       await store.markPosted([a.id])
