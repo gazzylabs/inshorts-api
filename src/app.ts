@@ -332,7 +332,8 @@ app.get('/v1/articles/:id', async (c) => {
 
 /** Preview what the configured poster would send (nothing is sent). */
 app.get('/v1/telegram/preview', async (c) => {
-  const cfg = configFromEnv(envOf(c))
+  // Public route: never call the (quota-limited) AI takeaway here; only the authenticated /run uses it.
+  const cfg = { ...configFromEnv(envOf(c)), ai: undefined }
   const { preset, presetCategories, filters } = readQuery(c)
   const cats = list(c, 'category', 'categories')
   if (preset || cats) {
