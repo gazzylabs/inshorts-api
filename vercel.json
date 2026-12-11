@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "telegram-autopost": {
+      "schedule": "*/15 * * * *",
+      "path": "/v1/telegram/run",
+      "requestMethod": "GET"
+    }
+  }
+}
