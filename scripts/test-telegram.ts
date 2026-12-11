@@ -5,7 +5,8 @@
 import { memoryStore } from '../src/lib/store.js'
 import { publishedLabel, toTelegramHtml } from '../src/lib/formats.js'
 import { fingerprint, sameStory } from '../src/lib/filters.js'
-import { configFromEnv, dailyAllowance, inQuietHours, parseQuiet, pickBest, runPoster } from '../src/lib/telegram.js'
+import { PRESETS } from '../src/lib/presets.js'
+import { configFromEnv, dailyAllowance, inQuietHours, parseQuiet, pickBalanced, pickBest, runPoster, themeOf, themeRegexes } from '../src/lib/telegram.js'
 
 let failures = 0
 const ok = (c: unknown, m: string) => (console.log(`${c ? '✔' : '✘'} ${m}`), c || failures++)
@@ -212,6 +213,27 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   await st3.remember([prev]) // remembered, but its id is NOT marked posted in st3
   const again = await runPoster({ ...bcfg, maxPerDay: 0, maxPerRun: 20 }, st3, { dryRun: false })
   ok(!!a && (again.repeats ?? 0) >= 1 && !again.posted.some((x) => x.id === a.id), `same news not posted twice (repeats=${again.repeats})`)
+}
+
+// themes: classification + balanced picking with a per-theme cap
+{
+  const P = PRESETS['wealth-building']
+  const th = themeRegexes(P.themes)
+  const mk = (id: string, title: string, content = '') => ({ id, title, content, score: 400, publishedAt: '2026-12-11T08:00:00Z' }) as any
+  const cases: [string, string][] = [
+    ["Sell parents' land, never take money from Indian investors: Startup CEO on rejecting ₹3-cr offer", 'startups'],
+    ['RD vs PPF: Rs 12,500 monthly investment', 'personal-finance'],
+    ['Abakkus Mutual Fund launches dynamic asset allocation fund', 'investing'],
+    ['RBI tightens NBFC ownership checks', 'india-finance'],
+  ]
+  for (const [title, want] of cases) ok(themeOf(mk('x', title), th) === want, `theme "${title.slice(0, 40)}…" → ${themeOf(mk('x', title), th)}`)
+  const items = [mk('a', 'SIP mutual fund returns'), mk('b', 'Mutual fund SIP inflows'), mk('c', 'Startup raises funding'), mk('d', 'PPF vs FD savings')]
+  const now = Date.parse('2026-12-11T08:10:00Z')
+  const capped = pickBalanced(items, P.filters.keywords!, 4, { themes: th, counts: { investing: 6 }, maxPerTheme: 6, now })
+  ok(!capped.picked.some((x) => x.id === 'a' || x.id === 'b'), `theme at cap (investing 6/6) → ${capped.picked.map((x) => x.id).join(',')}`)
+  const mixed = pickBalanced(items, P.filters.keywords!, 2, { themes: th, counts: {}, maxPerTheme: 6, now })
+  const ts = mixed.picked.map((x) => mixed.themeOf.get(x.id))
+  ok(new Set(ts).size === 2, `2 slots → 2 different themes (${ts.join(',')})`)
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')

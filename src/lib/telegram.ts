@@ -24,6 +24,10 @@ export interface PosterConfig {
    * channel may have posted ⌈maxPerDay × share of the day elapsed⌉ (+1), so the budget lasts until evening.
    */
   maxPerDay: number
+  /** Theme → keywords (from the preset). Each story belongs to the theme it mentions most. */
+  themes?: Record<string, string[]>
+  /** Max posts per theme per local day (0 = no cap). Themes with fewer posts today are also preferred. */
+  maxPerTheme: number
   /** [startHour, endHour) in format.timeZone (or UTC) during which nothing is posted, e.g. [23, 8]. */
   quietHours?: [number, number]
   /** Same filters as the HTTP API (exclude, keywords, sources, …). */
@@ -90,6 +94,56 @@ export function dailyAllowance(maxPerDay: number, quiet: [number, number] | unde
   return Math.min(maxPerDay, Math.floor(maxPerDay * share) + 1)
 }
 
+/** The theme a story mentions most (headline hits count 5×); "other" when none match. */
+export function themeOf(a: Pick<Article, 'title' | 'content'>, themes: Record<string, RegExp | null>): string {
+  let best = 'other'
+  let top = 0
+  for (const [name, re] of Object.entries(themes)) {
+    // headline decides: its hits count 5×, summary hits 1×
+    const s = (keywordScore({ title: a.title, content: '' }, re) / 3) * 5 + keywordScore({ title: '', content: a.content }, re)
+    if (s > top) (best = name), (top = s)
+  }
+  return best
+}
+
+export const themeRegexes = (themes: Record<string, string[]> | undefined) =>
+  Object.fromEntries(Object.entries(themes ?? {}).map(([k, v]) => [k, keywordRegex(v)])) as Record<string, RegExp | null>
+
+/**
+ * Picks up to `n` stories for the open slots: relevance × freshness, divided by (1 + posts in that theme today),
+ * never exceeding `maxPerTheme` per theme. Returns them in chronological order.
+ */
+export function pickBalanced(
+  items: Article[],
+  keywords: string[],
+  n: number,
+  opts: { themes: Record<string, RegExp | null>; counts: Record<string, number>; maxPerTheme: number; now?: number },
+): { picked: Article[]; themeOf: Map<string, string> } {
+  const re = keywordRegex(keywords)
+  const now = opts.now ?? Date.now()
+  const counts = { ...opts.counts }
+  const th = new Map(items.map((a) => [a.id, themeOf(a, opts.themes)]))
+  const pool = items.map((a, i) => ({ a, i, base: relevance(a, re) * freshness(a.publishedAt, now) }))
+  const picked: typeof pool = []
+  while (picked.length < n) {
+    let best: (typeof pool)[number] | undefined
+    let bestScore = -1
+    for (const p of pool) {
+      if (picked.includes(p)) continue
+      const t = th.get(p.a.id)!
+      const c = counts[t] ?? 0
+      if (opts.maxPerTheme && t !== 'other' && c >= opts.maxPerTheme) continue
+      const s = p.base / (1 + c)
+      if (s > bestScore || (s === bestScore && best && p.i > best.i)) (best = p), (bestScore = s)
+    }
+    if (!best) break
+    picked.push(best)
+    const t = th.get(best.a.id)!
+    counts[t] = (counts[t] ?? 0) + 1
+  }
+  return { picked: picked.sort((x, y) => x.i - y.i).map((p) => p.a), themeOf: th }
+}
+
 export function configFromEnv(env: Record<string, string | undefined>): PosterConfig {
   const presetName = env.TELEGRAM_PRESET?.trim().toLowerCase()
   const preset = presetName ? PRESETS[presetName] : undefined
@@ -117,6 +171,8 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     backfill: Math.max(0, int(env.TELEGRAM_BACKFILL, 0)),
     quietHours: parseQuiet(env.TELEGRAM_QUIET_HOURS),
     maxPerDay: Math.max(0, int(env.TELEGRAM_MAX_PER_DAY, 0)),
+    themes: preset?.themes,
+    maxPerTheme: Math.max(0, int(env.TELEGRAM_MAX_PER_THEME, 0)),
     pick: (['best', 'stream'] as const).find((p) => p === env.TELEGRAM_PICK?.trim().toLowerCase()) ?? 'newest',
     silent: bool(env.TELEGRAM_SILENT, false),
     format: {
@@ -177,7 +233,9 @@ export interface RunReport {
   store: string
   seeded: boolean
   candidates: number
-  posted: { id: string; title: string }[]
+  posted: { id: string; title: string; theme?: string }[]
+  /** Posts per theme today (after this run), when the preset defines themes. */
+  themes?: Record<string, number>
   skipped: number
   failed: { id: string; title: string; error: string }[]
   preview?: ReturnType<typeof telegramPayload>[]
@@ -294,16 +352,29 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
   }
 
   const kw = cfg.filters.keywords ?? []
+  // Theme balancing: per-theme daily counts, cap and preference for themes posted less today.
+  const themeRes = themeRegexes(cfg.themes)
+  const balanced = Object.keys(themeRes).length > 0 && (cfg.maxPerTheme > 0 || cfg.pick === 'stream' || cfg.pick === 'best')
+  const themeCounts: Record<string, number> = {}
+  if (balanced) for (const t of Object.keys(themeRes)) themeCounts[t] = await store.getCount(`theme:${clock.day}:${t}`)
+  let themeMap = new Map<string, string>()
+  const choose = (n: number) => {
+    if (!balanced) return pickBest(pending, kw, n)
+    const r = pickBalanced(pending, kw, n, { themes: themeRes, counts: themeCounts, maxPerTheme: cfg.maxPerTheme })
+    themeMap = r.themeOf
+    return r.picked
+  }
   const batch =
     room === 0
       ? []
       : cfg.pick === 'best'
-        ? pickBest(pending, kw, room)
+        ? choose(room)
         : cfg.pick === 'stream'
-          ? pending.length > room
-            ? pickBest(pending, kw, room) // budget-limited: the best waiting stories go first; the rest wait or age out
+          ? balanced || pending.length > room
+            ? choose(room) // the best waiting stories (balanced across themes) go first; the rest wait or age out
             : pending
           : pending.slice(-room) // newest N, still posted oldest → newest
+  if (balanced) report.themes = { ...themeCounts }
   if (cfg.pick !== 'stream') report.skipped += pending.length - batch.length
   // Anything older than this batch is now stale: mark it so we don't trickle old news later.
   if (!opts.dryRun && cfg.pick !== 'stream' && pending.length > batch.length) {
@@ -332,7 +403,12 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
       await store.markPosted([a.id])
       await store.remember([{ id: a.id, title: a.title, content: a.content }])
       if (cfg.maxPerDay) await store.addCount(dayKey, 1)
-      report.posted.push({ id: a.id, title: a.title })
+      const t = themeMap.get(a.id)
+      if (t) {
+        await store.addCount(`theme:${clock.day}:${t}`, 1)
+        report.themes![t] = (report.themes![t] ?? 0) + 1
+      }
+      report.posted.push({ id: a.id, title: a.title, ...(t ? { theme: t } : {}) })
     } else {
       report.failed.push({ id: a.id, title: a.title, error: r.description ?? `HTTP ${r.status}` })
       if (r.status === 401 || r.status === 403 || r.status === 429) {

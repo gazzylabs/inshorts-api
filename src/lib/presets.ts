@@ -10,6 +10,8 @@ export interface Preset {
   description: string
   categories: string[]
   filters: Filters
+  /** Topic groups (theme → keywords) for balancing a feed, e.g. the Telegram poster's per-theme daily cap. */
+  themes?: Record<string, string[]>
 }
 
 const NOISE = ['entertainment', 'sports', 'cricket', 'crime', 'celebrities', 'fashion', 'hatke', 'travel', 'lifestyle', 'feel_good_stories']
@@ -83,6 +85,29 @@ export const PRESETS: Record<string, Preset> = {
       minRelevance: 6,
       excludeKeywords: [...INCIDENTS, ...DAILY_TICKS, ...GRIM, 'rahul gandhi', 'felicitates', 'backlash', 'scandal', 'controversy', 'slams', 'criticises'],
       dedupe: true,
+    },
+    themes: {
+      'personal-finance': [
+        'personal finance', 'savings', 'saving', 'save money', 'budget', 'budgeting', 'emergency fund', 'expenses', 'salary', 'income tax', 'tax saving', 'itr',
+        'tax', 'ppf', 'nps', 'epf', 'epfo', 'pf', 'pension', 'retirement', 'retire', 'fixed deposit', 'fd', 'fd rate', 'post office', 'small savings',
+        'senior citizen', 'home loan', 'loan', 'emi', 'credit card', 'credit score', 'cibil', 'insurance', 'term insurance', 'health insurance',
+        'financial literacy', 'financial planning', 'money management', 'financial advisor',
+      ],
+      investing: [
+        'invest', 'investing', 'investment', 'mutual fund', 'mf', 'sip', 'index fund', 'etf', 'portfolio', 'asset allocation', 'diversification',
+        'equity', 'equities', 'bond', 'bonds', 'gold', 'silver', 'real estate', 'returns', 'dividend', 'fund manager', 'fund house', 'amc', 'sif', 'inflows', 'outflows',
+      ],
+      'india-finance': ['rbi', 'repo rate', 'interest rate', 'rate cut', 'rate hike', 'inflation', 'gdp', 'economy', 'fiscal', 'sebi', 'nbfc', 'bank', 'banks', 'banking', 'gst', 'rupee', 'fed'],
+      startups: [
+        'startup', 'startups', 'funding', 'raises', 'raised', 'series a', 'series b', 'series c', 'seed round', 'valuation', 'valued', 'unicorn', 'ipo', 'listing',
+        'vc', 'vc fund', 'venture capital', 'angel investor', 'fintech', 'incubator', 'accelerator', 'shark tank', 'startup india', 'arr',
+      ],
+      'business-building': [
+        'entrepreneur', 'entrepreneurs', 'entrepreneurship', 'small business', 'msme', 'side hustle', 'franchise', 'business idea', 'business model', 'bootstrapped',
+        'founder', 'co-founder', 'cofounder', 'founded', 'd2c', 'brand', 'expansion', 'expands', 'revenue', 'profit', 'profitability', 'earnings', 'turnover',
+        'acquisition', 'acquires', 'merger', 'exports', 'opportunity', 'opportunities', 'market size', 'customers', 'new business', 'scale up',
+      ],
+      wealth: ['wealth', 'wealth management', 'wealth creation', 'net worth', 'billionaire', 'richest', 'family office', 'hni', 'self-made', 'compounding', 'long-term', 'long term', 'crorepati'],
     },
   },
   ideas: {
