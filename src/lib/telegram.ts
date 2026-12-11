@@ -1,5 +1,5 @@
 import { telegramPayload, type TelegramOptions } from './formats.js'
-import { keywordRegex, keywordScore, type Filters } from './filters.js'
+import { fingerprint, keywordRegex, keywordScore, sameStory, type Filters } from './filters.js'
 import { queryNews } from './news.js'
 import { PRESETS } from './presets.js'
 import type { Store } from './store.js'
@@ -19,6 +19,11 @@ export interface PosterConfig {
    * stream = every new story, oldest first, N per run; leftovers wait for the next run (real-time feed).
    */
   pick: 'newest' | 'best' | 'stream'
+  /**
+   * Max posts per local day (0 = unlimited). Spread evenly over the posting hours: by any moment the
+   * channel may have posted ⌈maxPerDay × share of the day elapsed⌉ (+1), so the budget lasts until evening.
+   */
+  maxPerDay: number
   /** [startHour, endHour) in format.timeZone (or UTC) during which nothing is posted, e.g. [23, 8]. */
   quietHours?: [number, number]
   /** Same filters as the HTTP API (exclude, keywords, sources, …). */
@@ -59,6 +64,32 @@ export function inQuietHours(q: [number, number] | undefined, timeZone: string |
   return a < b ? h >= a && h < b : h >= a || h < b
 }
 
+/** Local calendar day ("2026-12-11") and minutes since local midnight in `timeZone`. */
+export function localClock(timeZone: string | undefined, now = new Date()): { day: string; minutes: number } {
+  let parts: Intl.DateTimeFormatPart[]
+  try {
+    parts = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now)
+  } catch {
+    parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now)
+  }
+  const g = (t: string) => parts.find((p) => p.type === t)?.value ?? '0'
+  return { day: `${g('year')}-${g('month')}-${g('day')}`, minutes: Number(g('hour')) * 60 + Number(g('minute')) }
+}
+
+/**
+ * How many posts the day's budget allows by now: spread evenly over the posting hours (outside quiet hours),
+ * rounded up, +1 so the first slot opens at the start of the day. Without quiet hours the whole day counts.
+ */
+export function dailyAllowance(maxPerDay: number, quiet: [number, number] | undefined, minutesNow: number): number {
+  if (!maxPerDay) return Infinity
+  const start = quiet ? quiet[1] * 60 : 0
+  const end = quiet ? quiet[0] * 60 : 24 * 60
+  const span = (end - start + 24 * 60) % (24 * 60) || 24 * 60
+  const elapsed = (minutesNow - start + 24 * 60) % (24 * 60)
+  const share = Math.min(1, elapsed / span)
+  return Math.min(maxPerDay, Math.floor(maxPerDay * share) + 1)
+}
+
 export function configFromEnv(env: Record<string, string | undefined>): PosterConfig {
   const presetName = env.TELEGRAM_PRESET?.trim().toLowerCase()
   const preset = presetName ? PRESETS[presetName] : undefined
@@ -85,6 +116,7 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     maxAgeMinutes: Math.max(10, int(env.TELEGRAM_MAX_AGE_MIN, 180)),
     backfill: Math.max(0, int(env.TELEGRAM_BACKFILL, 0)),
     quietHours: parseQuiet(env.TELEGRAM_QUIET_HOURS),
+    maxPerDay: Math.max(0, int(env.TELEGRAM_MAX_PER_DAY, 0)),
     pick: (['best', 'stream'] as const).find((p) => p === env.TELEGRAM_PICK?.trim().toLowerCase()) ?? 'newest',
     silent: bool(env.TELEGRAM_SILENT, false),
     format: {
@@ -150,6 +182,10 @@ export interface RunReport {
   failed: { id: string; title: string; error: string }[]
   preview?: ReturnType<typeof telegramPayload>[]
   stoppedEarly?: string
+  /** Stories skipped because the same news was already posted. */
+  repeats?: number
+  /** Daily budget state when TELEGRAM_MAX_PER_DAY is set. */
+  budget?: { postedToday: number; allowedNow: number; maxPerDay: number }
   /** Inside TELEGRAM_QUIET_HOURS, so this run did nothing. */
   quiet?: boolean
   /** Another run held the lock, so this one did nothing. */
@@ -230,13 +266,44 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
   }
 
   const freshIds = new Set(await store.filterNew(candidates.map((a) => a.id)))
-  const pending = candidates.filter((a) => freshIds.has(a.id))
+  let pending = candidates.filter((a) => freshIds.has(a.id))
+
+  // Same news already posted (another publisher's version, or a paraphrase): skip for good.
+  const seen = (await store.recent()).map(fingerprint)
+  const repeats: Article[] = []
+  pending = pending.filter((a) => {
+    const f = fingerprint(a)
+    if (seen.some((s) => sameStory(s, f))) return repeats.push(a), false
+    return true
+  })
+  if (repeats.length) {
+    report.skipped += repeats.length
+    report.repeats = repeats.length
+    if (!opts.dryRun) await store.markPosted(repeats.map((a) => a.id))
+  }
+
+  // Daily budget, paced across the posting hours.
+  const clock = localClock(cfg.format.timeZone)
+  const dayKey = `posts:${clock.day}`
+  let room = cfg.maxPerRun
+  if (cfg.maxPerDay) {
+    const postedToday = await store.getCount(dayKey)
+    const allowed = dailyAllowance(cfg.maxPerDay, cfg.quietHours, clock.minutes)
+    room = Math.max(0, Math.min(room, allowed - postedToday))
+    report.budget = { postedToday, allowedNow: allowed, maxPerDay: cfg.maxPerDay }
+  }
+
+  const kw = cfg.filters.keywords ?? []
   const batch =
-    cfg.pick === 'best'
-      ? pickBest(pending, cfg.filters.keywords ?? [], cfg.maxPerRun)
-      : cfg.pick === 'stream'
-        ? pending.slice(0, cfg.maxPerRun) // oldest first; the rest are posted by the next runs
-        : pending.slice(-cfg.maxPerRun) // newest N, still posted oldest → newest
+    room === 0
+      ? []
+      : cfg.pick === 'best'
+        ? pickBest(pending, kw, room)
+        : cfg.pick === 'stream'
+          ? pending.length > room
+            ? pickBest(pending, kw, room) // budget-limited: the best waiting stories go first; the rest wait or age out
+            : pending
+          : pending.slice(-room) // newest N, still posted oldest → newest
   if (cfg.pick !== 'stream') report.skipped += pending.length - batch.length
   // Anything older than this batch is now stale: mark it so we don't trickle old news later.
   if (!opts.dryRun && cfg.pick !== 'stream' && pending.length > batch.length) {
@@ -250,10 +317,21 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
     return report
   }
 
+  // Two same-news stories can arrive in one run: post only the first.
+  const sent: ReturnType<typeof fingerprint>[] = []
   for (const a of batch) {
+    const f = fingerprint(a)
+    if (sent.some((s) => sameStory(s, f))) {
+      await store.markPosted([a.id])
+      report.skipped++
+      continue
+    }
     const r = await sendArticle(cfg.token!, cfg.chatId!, a, cfg)
     if (r.ok) {
+      sent.push(f)
       await store.markPosted([a.id])
+      await store.remember([{ id: a.id, title: a.title, content: a.content }])
+      if (cfg.maxPerDay) await store.addCount(dayKey, 1)
       report.posted.push({ id: a.id, title: a.title })
     } else {
       report.failed.push({ id: a.id, title: a.title, error: r.description ?? `HTTP ${r.status}` })

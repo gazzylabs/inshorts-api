@@ -4,7 +4,8 @@
  */
 import { memoryStore } from '../src/lib/store.js'
 import { publishedLabel, toTelegramHtml } from '../src/lib/formats.js'
-import { configFromEnv, inQuietHours, parseQuiet, pickBest, runPoster } from '../src/lib/telegram.js'
+import { fingerprint, sameStory } from '../src/lib/filters.js'
+import { configFromEnv, dailyAllowance, inQuietHours, parseQuiet, pickBest, runPoster } from '../src/lib/telegram.js'
 
 let failures = 0
 const ok = (c: unknown, m: string) => (console.log(`${c ? '✔' : '✘'} ${m}`), c || failures++)
@@ -174,6 +175,43 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   ok(at('2026-12-11T17:31:00Z') && at('2026-12-11T02:29:00Z') && !at('2026-12-11T02:30:00Z') && !at('2026-12-11T17:29:00Z'),
     'quiet 23-8 IST: 23:01 & 07:59 quiet, 08:00 & 22:59 open')
   ok(parseQuiet('nonsense') === undefined && parseQuiet('8-8') === undefined, 'bad quiet hours ignored')
+}
+
+// daily budget paced over 08:00-23:00
+{
+  const q: [number, number] = [23, 8]
+  const at = (h: number, m = 0) => dailyAllowance(30, q, h * 60 + m)
+  ok(at(8) === 1 && at(15, 30) === 16 && at(22, 59) === 30 && dailyAllowance(0, q, 600) === Infinity, `allowance 08:00=${at(8)} 15:30=${at(15, 30)} 22:59=${at(22, 59)}`)
+  const pairs: [string, string, string, string, boolean][] = [
+    ['Equity MF inflows fall 79% to Rs 6,929 crore', 'Equity mutual fund inflows fell 79% to ₹6,929 crore in November, AMFI data showed, while SIP flows stayed steady.',
+     'SIPs stable, equity fund inflows drop in November', 'SIP flows stayed steady in November even as equity mutual fund inflows fell 79% to ₹6,929 crore, AMFI data showed.', true],
+    ['CSB Bank revises FD rates', 'CSB Bank has revised interest rates on fixed deposits below ₹3 crore, offering up to 7.25% for a 1-year tenure.',
+     'Federal Bank, IOB Raise Term Deposit Rates', 'Federal Bank and Indian Overseas Bank increased interest rates on term deposits, offering up to 7.15% for regular depositors.', false],
+  ]
+  for (const [t1, c1, t2, c2, want] of pairs)
+    ok(sameStory(fingerprint({ title: t1, content: c1 }), fingerprint({ title: t2, content: c2 })) === want, `sameStory "${t1}" vs "${t2}" → ${want}`)
+}
+
+// budget + repeats end-to-end with the mocked bot
+{
+  mode = 'ok'
+  const st = { ...memoryStore(), persistent: true }
+  await st.setFlag('seeded:@x')
+  const bcfg = configFromEnv({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_ID: '@x', TELEGRAM_CATEGORIES: 'all', TELEGRAM_PICK: 'stream', TELEGRAM_MAX_PER_RUN: '5', TELEGRAM_MAX_AGE_MIN: '600', TELEGRAM_MAX_PER_DAY: '2' })
+  const r1 = await runPoster(bcfg, st, { dryRun: false })
+  const r2 = await runPoster(bcfg, st, { dryRun: false })
+  ok(r1.posted.length + r2.posted.length <= 2 && r2.budget?.maxPerDay === 2, `max_per_day=2 → posted ${r1.posted.length}+${r2.posted.length}, budget ${JSON.stringify(r2.budget)}`)
+  // a story already remembered (posted earlier) blocks the same news on a later run
+  const st2 = { ...memoryStore(), persistent: true }
+  await st2.setFlag('seeded:@x')
+  const first = await runPoster({ ...bcfg, maxPerDay: 0, maxPerRun: 1 }, st2, { dryRun: false })
+  const a = first.posted[0]
+  const st3 = { ...memoryStore(), persistent: true }
+  await st3.setFlag('seeded:@x')
+  const prev = (await st2.recent())[0]
+  await st3.remember([prev]) // remembered, but its id is NOT marked posted in st3
+  const again = await runPoster({ ...bcfg, maxPerDay: 0, maxPerRun: 20 }, st3, { dryRun: false })
+  ok(!!a && (again.repeats ?? 0) >= 1 && !again.posted.some((x) => x.id === a.id), `same news not posted twice (repeats=${again.repeats})`)
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')

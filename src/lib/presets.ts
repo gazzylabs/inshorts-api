@@ -53,7 +53,7 @@ export const PRESETS: Record<string, Preset> = {
   'wealth-building': {
     label: 'Wealth building',
     description:
-      'Personal finance & wealth building: saving, budgeting, money habits, financial literacy, long-term investing, India finance, wealth management, business, startups and valuations. No scams, crime, enforcement news, daily market ticks, politics or entertainment.',
+      'Personal finance & wealth building: saving, budgeting, money habits, financial literacy, long-term investing, India finance, wealth management, plus startups, entrepreneurship, business building, opportunities and valuations. No scams, crime, enforcement news, daily market ticks, politics or entertainment.',
     categories: ['finance', 'banking', 'personal_finance', 'business', 'startup'],
     filters: {
       exclude: [...NOISE, 'politics'],
@@ -71,11 +71,16 @@ export const PRESETS: Record<string, Preset> = {
         // business, India finance, startups & valuations
         'valuation', 'valued', 'unicorn', 'funding', 'raises', 'raised', 'series a', 'series b', 'series c', 'seed round', 'startup', 'founder',
         'acquisition', 'acquires', 'merger', 'listing', 'revenue', 'profit', 'earnings', 'quarterly results', 'economy', 'gdp', 'rbi', 'fiscal',
+        // entrepreneurship, business building & opportunities
+        'entrepreneur', 'entrepreneurs', 'entrepreneurship', 'small business', 'msme', 'side hustle', 'franchise', 'business idea', 'business model',
+        'bootstrapped', 'bootstrap', 'd2c', 'brand', 'exports', 'opportunity', 'opportunities', 'market size', 'expansion', 'expands', 'turnover',
+        'profitability', 'profitable', 'incubator', 'accelerator', 'angel investor', 'angel investors', 'venture capital', 'vc', 'pitch', 'shark tank',
+        'startup india', 'co-founder', 'cofounder', 'founded', 'scale up', 'growth', 'new business', 'business', 'arr', 'customers', 'self-made',
         // how headlines abbreviate them
         'mf', 'fd', 'epfo', 'pf', 'sif', 'amc', 'nbfc', 'fintech', 'interest', 'post office', 'small savings', 'senior citizen', 'insurer',
         'fund manager', 'fund house', 'vc fund', 'inflows', 'outflows', 'bonds',
       ],
-      minRelevance: 3,
+      minRelevance: 6,
       excludeKeywords: [...INCIDENTS, ...DAILY_TICKS, ...GRIM, 'rahul gandhi', 'felicitates', 'backlash', 'scandal', 'controversy', 'slams', 'criticises'],
       dedupe: true,
     },
