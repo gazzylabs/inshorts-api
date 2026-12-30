@@ -330,6 +330,33 @@ app.get('/v1/articles/:id', async (c) => {
 
 // ---------- Telegram (optional integration) ----------
 
+/** Maps a prefixed channel env (e.g. HEALTH_TELEGRAM_*) onto standard TELEGRAM_* keys for configFromEnv. */
+function channelEnv(env: Record<string, string | undefined>, prefix: string, defaults: Record<string, string>) {
+  const out: Record<string, string | undefined> = { ...defaults }
+  for (const [key, val] of Object.entries(env)) {
+    if (key.startsWith(prefix) && val != null && val !== '') {
+      out[`TELEGRAM_${key.slice(prefix.length)}`] = val
+    }
+  }
+  // Allow reusing the bot token, AI takeaway key, and timezone across channels when not overridden.
+  for (const shared of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_AI_KEY', 'TELEGRAM_AI_URL', 'TELEGRAM_AI_MODEL', 'TELEGRAM_TIMEZONE']) {
+    if (!out[shared] && env[shared]) out[shared] = env[shared]
+  }
+  return out
+}
+
+const HEALTH_DEFAULTS: Record<string, string> = {
+  TELEGRAM_PRESET: 'health-wellness',
+  TELEGRAM_PICK: 'best',
+  TELEGRAM_MAX_PER_RUN: '3',
+  TELEGRAM_MAX_AGE_MIN: '1440',
+  TELEGRAM_MAX_PER_THEME: '1',
+  TELEGRAM_REQUIRE_IMAGE: 'true',
+  TELEGRAM_DEDUPE: 'true',
+  TELEGRAM_STYLE: 'card',
+  TELEGRAM_TIMEZONE: 'Asia/Kolkata',
+}
+
 /** Preview what the configured poster would send (nothing is sent). */
 app.get('/v1/telegram/preview', async (c) => {
   // Public route: never call the (quota-limited) AI takeaway here; only the authenticated /run uses it.
@@ -346,23 +373,57 @@ app.get('/v1/telegram/preview', async (c) => {
   return c.json({ success: true, data: report })
 })
 
+/** Public preview for the morning health & wellness channel (nothing is sent). */
+app.get('/v1/telegram/preview-health', async (c) => {
+  const cfg = { ...configFromEnv(channelEnv(envOf(c), 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS)), ai: undefined }
+  cfg.maxPerRun = int(c, 'limit', cfg.maxPerRun, 1, 20)
+  const report = await runPoster(cfg, memoryStore(), { dryRun: true })
+  return c.json({ success: true, data: report })
+})
+
+/** Renders the top morning health & wellness card as a PNG image (nothing is sent). */
+app.get('/v1/telegram/preview-health-card', async (c) => {
+  const { renderArticleCard } = await import('./lib/card.js')
+  const cfg = configFromEnv(channelEnv(envOf(c), 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS))
+  const res = await queryNews({
+    lang: cfg.lang,
+    categories: cfg.categories,
+    limit: 10,
+    page: 1,
+    filters: { ...cfg.filters, since: Date.now() - cfg.maxAgeMinutes * 60_000 },
+    sort: 'newest',
+    scan: 40,
+  })
+  const idx = int(c, 'index', 0, 0, Math.max(0, res.articles.length - 1))
+  const article = res.articles[idx]
+  if (!article) throw new HTTPException(404, { message: 'No matching health article found in window' })
+  const png = await renderArticleCard(article, { brand: cfg.cardBrand, timeZone: cfg.format.timeZone })
+  c.header('Cache-Control', 'no-store')
+  return c.body(new Uint8Array(png), 200, { 'Content-Type': 'image/png' })
+})
+
 /** Cron target: posts new stories to the configured channel. Auth: Bearer CRON_SECRET. */
-const runHandler = async (c: Context) => {
+const makeRunHandler = (getCfg: (env: Record<string, string | undefined>) => ReturnType<typeof configFromEnv>, nsPrefix: string) => async (c: Context) => {
   const env = envOf(c)
   const secret = env.CRON_SECRET
   const auth = c.req.header('authorization') ?? ''
   if (!secret) throw new HTTPException(503, { message: 'CRON_SECRET is not configured on the server' })
   if (!safeEqual(auth, `Bearer ${secret}`)) throw new HTTPException(401, { message: 'Unauthorized' })
 
-  const cfg = configFromEnv(env)
+  const cfg = getCfg(env)
   const dryRun = truthy(c.req.query('dry'))
-  const store = storeFromEnv(env, `inshorts:${cfg.chatId ?? 'none'}`) ?? memoryStore()
+  const store = storeFromEnv(env, `${nsPrefix}:${cfg.chatId ?? 'none'}`) ?? memoryStore()
   const report = await runPoster(cfg, store, { dryRun })
   c.header('Cache-Control', 'no-store')
   return c.json({ success: report.failed.length === 0, data: report })
 }
+
+const runHandler = makeRunHandler(configFromEnv, 'inshorts')
+const runHealthHandler = makeRunHandler((env) => configFromEnv(channelEnv(env, 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS)), 'inshorts:health')
 app.get('/v1/telegram/run', runHandler)
 app.post('/v1/telegram/run', runHandler)
+app.get('/v1/telegram/run-health', runHealthHandler)
+app.post('/v1/telegram/run-health', runHealthHandler)
 
 // ---------- errors ----------
 

@@ -1,4 +1,5 @@
 import { aiFromEnv, withTakeaway, type AiConfig } from './ai.js'
+import { renderArticleCard } from './card.js'
 import { hasContextLine, telegramPayload, type TelegramOptions } from './formats.js'
 import { fingerprint, keywordRegex, keywordScore, sameStory, type Filters } from './filters.js'
 import { queryNews } from './news.js'
@@ -35,6 +36,10 @@ export interface PosterConfig {
   quietHours?: [number, number]
   /** Same filters as the HTTP API (exclude, keywords, sources, …). */
   filters: Filters
+  /** Post style: default = photo + HTML caption + button; card = captionless Inshorts-style PNG card. */
+  style?: 'default' | 'card'
+  /** Optional pill label on card-style posts (e.g. "Timeless Enclave"). */
+  cardBrand?: string
   silent: boolean
   format: TelegramOptions
 }
@@ -179,6 +184,8 @@ export function configFromEnv(env: Record<string, string | undefined>): PosterCo
     maxPerTheme: Math.max(0, int(env.TELEGRAM_MAX_PER_THEME, 0)),
     ai: aiFromEnv(env),
     pick: (['best', 'stream'] as const).find((p) => p === env.TELEGRAM_PICK?.trim().toLowerCase()) ?? 'newest',
+    style: env.TELEGRAM_STYLE?.trim().toLowerCase() === 'card' ? 'card' : 'default',
+    cardBrand: env.TELEGRAM_CARD_BRAND?.trim() || undefined,
     silent: bool(env.TELEGRAM_SILENT, false),
     format: {
       hashtags: bool(env.TELEGRAM_HASHTAGS, true),
@@ -204,11 +211,18 @@ async function tg(token: string, method: string, body: unknown): Promise<TgResul
   return { ...json, status: res.status }
 }
 
-/** Sends one article: photo + caption, falling back to a text message if the photo is rejected. */
-export async function sendArticle(token: string, chatId: string, a: Article, cfg: Pick<PosterConfig, 'silent' | 'format'>) {
-  const p = telegramPayload(a, cfg.format)
-  const common = { chat_id: chatId, parse_mode: p.parse_mode, reply_markup: p.reply_markup, disable_notification: cfg.silent }
+async function tgMultipart(token: string, method: string, form: FormData): Promise<TgResult & { status: number }> {
+  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: 'POST',
+    body: form,
+    signal: AbortSignal.timeout(20_000),
+  })
+  const json = (await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }))) as TgResult
+  return { ...json, status: res.status }
+}
 
+/** Sends one article: captionless rendered card (style="card"), or photo + caption with text fallback. */
+export async function sendArticle(token: string, chatId: string, a: Article, cfg: Pick<PosterConfig, 'silent' | 'format' | 'style' | 'cardBrand'>) {
   const attempt = async (fn: () => Promise<TgResult & { status: number }>) => {
     let r = await fn()
     if (r.status === 429) {
@@ -219,6 +233,20 @@ export async function sendArticle(token: string, chatId: string, a: Article, cfg
     }
     return r
   }
+
+  if (cfg.style === 'card') {
+    const png = await renderArticleCard(a, { brand: cfg.cardBrand, timeZone: cfg.format.timeZone })
+    return attempt(() => {
+      const form = new FormData()
+      form.append('chat_id', chatId)
+      form.append('photo', new Blob([new Uint8Array(png)], { type: 'image/png' }), `${a.id}.png`)
+      if (cfg.silent) form.append('disable_notification', 'true')
+      return tgMultipart(token, 'sendPhoto', form)
+    })
+  }
+
+  const p = telegramPayload(a, cfg.format)
+  const common = { chat_id: chatId, parse_mode: p.parse_mode, reply_markup: p.reply_markup, disable_notification: cfg.silent }
 
   if (p.photo) {
     const r = await attempt(() => tg(token, 'sendPhoto', { ...common, photo: p.photo, caption: p.caption }))

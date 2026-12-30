@@ -179,6 +179,66 @@ export const PRESETS: Record<string, Preset> = {
     categories: ['technology', 'science'],
     filters: { exclude: ['politics', 'entertainment', 'sports'], dedupe: true },
   },
+  'health-wellness': {
+    label: 'Health, wellness & human discovery',
+    description:
+      'Health & fitness, new innovations in wellness and medtech, and surprising discoveries about the human body and mind. Excludes policy bills, insurance, court rulings, politics, wildlife and unrelated tech.',
+    categories: ['health', 'science', 'technology'],
+    filters: {
+      exclude: ['politics', 'entertainment', 'sports', 'cricket', 'crime', 'celebrities', 'fashion', 'hatke', 'travel'],
+      keywords: [
+        // health, fitness & body
+        'health', 'healthspan', 'fitness', 'wellness', 'exercise', 'workout', 'muscle', 'joint', 'knee', 'spine', 'back pain', 'arthritis',
+        'cartilage', 'posture', 'cardio', 'strength', 'strength training', 'mobility', 'recovery', 'fatigue', 'sleep', 'insomnia', 'circadian',
+        'hydration', 'injury', 'metabolism', 'hormone', 'ovulation', 'fertility', 'pregnancy', 'vitamin', 'protein', 'diet', 'dietary',
+        'dietician', 'dietitian', 'nutrition', 'fiber', 'gut', 'microbiome', 'probiotic', 'fasting', 'calorie', 'sugar', 'blood sugar',
+        'ultra-processed', 'obesity', 'weight loss', 'habit', 'daily target', 'alcohol', 'drinker', 'light drinker',
+        // human biology, discoveries & conditions
+        'human body', 'brain', 'memory', 'cognitive', 'cognition', 'alzheimer', 'dementia', 'neurologist', 'neuroscience', 'neuron', 'nerve', 'sciatic',
+        'heart', 'cardiac', 'blood pressure', 'bp', 'cholesterol', 'stroke', 'diabetes', 'insulin', 'insulin sensitivity', 'cancer', 'tumor', 'tumour',
+        'immune', 'immunity', 'inflammation', 'longevity', 'live longer', 'aging', 'ageing', 'lifespan', 'death rate', 'mortality', 'cell', 'stem cell', 'dna', 'gene',
+        'genetic', 'organ', 'kidney', 'liver', 'lung', 'thyroid', 'anaemia', 'anemia', 'blood test', 'symptom', 'disease',
+        'infection', 'virus', 'vaccine', 'mental health', 'stress', 'anxiety', 'depression', 'cortisol', 'burnout', 'mindfulness',
+        // wellness & medical innovations
+        'medical', 'medicine', 'clinical', 'clinical trial', 'patient', 'doctor', 'hospital', 'surgery', 'robotic surgery',
+        'implant', 'implanted', 'edible', 'b-noodle', 'biotech', 'biomedical', 'therapy', 'treatment', 'diagnostic', 'wearable',
+        'smartwatch', 'biomarker', 'biosensor', 'skin tone', 'facial feature', 'risk of death', 'drug', 'antibiotic', 'mri', 'scan',
+      ],
+      minRelevance: 3,
+      excludeKeywords: [
+        ...GRIM.filter((w) => w !== 'death'),
+        'bill', 'rajya sabha', 'lok sabha', 'parliament', 'supreme court', 'high court', 'judgment', 'judgement',
+        'executive order', 'trump', 'minister', 'election', 'tariff', 'sensex', 'nifty', 'stock', 'ipo', 'valuation',
+        'insurance', 'card rewards', 'airfare', 'credit card', 'cash reserve', 'banking', 'cybersecurity',
+        'tiger', 'elephant', 'paddlefish', 'christmas tree', 'snow angel', 'hubble', 'nasa', 'apollo', 'nuclear',
+        'drdo', 'underwater vehicle', 'google earth', 'satellite imagery', 'wedding film', 'mannequin', 'combing',
+        'disability id', 'livelihoods', 'ayush sector', 'food aid', 'snap',
+        'outage', 'glitch', 'scam', 'fraud', 'ponzi', 'raid', 'police', 'chargesheet', 'fir', 'bail', 'jail',
+      ],
+      hasImage: true,
+      dedupe: true,
+    },
+    themes: {
+      'human-discovery': [
+        'brain', 'memory', 'sleep', 'circadian', 'gut', 'microbiome', 'dna', 'gene', 'genetic', 'cell', 'stem cell',
+        'hormone', 'immune', 'immunity', 'inflammation', 'longevity', 'aging', 'ageing', 'lifespan', 'human body',
+        'heart', 'blood', 'stroke', 'cancer', 'diabetes', 'alzheimer', 'dementia', 'neuroscience', 'neuron', 'organ',
+      ],
+      'wellness-innovation': [
+        'implant', 'implanted', 'edible', 'b-noodle', 'robotic surgery', 'surgery', 'biotech', 'biomedical',
+        'wearable', 'smartwatch', 'biosensor', 'biomarker', 'diagnostic', 'mri', 'scan', 'vaccine', 'clinical trial',
+        'therapy', 'treatment', 'drug', 'antibiotic', 'risk of death', 'facial feature', 'medical', 'ai chatbot',
+      ],
+      'health-fitness': [
+        'fitness', 'exercise', 'workout', 'muscle', 'joint', 'knee', 'spine', 'back pain', 'arthritis', 'cartilage',
+        'posture', 'cardio', 'strength', 'mobility', 'recovery', 'fatigue', 'injury', 'sciatic', 'blood pressure', 'thyroid', 'anaemia', 'anemia',
+      ],
+      'nutrition-mind': [
+        'nutrition', 'diet', 'vitamin', 'protein', 'fiber', 'probiotic', 'fasting', 'calorie', 'sugar', 'obesity',
+        'weight loss', 'metabolism', 'mental health', 'stress', 'anxiety', 'depression', 'cortisol', 'burnout', 'mindfulness', 'fertility', 'pregnancy',
+      ],
+    },
+  },
 }
 
 export function listPresets() {

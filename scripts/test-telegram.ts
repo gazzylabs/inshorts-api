@@ -283,5 +283,35 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   ok(used.join('>') === 'retired-model>openai/gpt-oss-120b' && !!retried.subtitle, `retired model → retried with ${used[1]}`)
 }
 
+// health-wellness preset: keeps health/discovery/medtech, drops policy/insurance/unrelated noise, balances themes
+{
+  const P = PRESETS['health-wellness']
+  ok(!!P && P.categories.includes('health') && P.categories.includes('science'), 'health-wellness preset defined')
+  const th = themeRegexes(P.themes)
+  const mk = (id: string, title: string, content = '', cats = ['health']) => ({ id, title, content, categories: cats, tags: cats, score: 400, imageUrl: 'https://img.test/a.jpg', publishedAt: '2026-12-27T08:00:00Z', timestamp: Date.parse('2026-12-27T08:00:00Z') }) as any
+  const { applyFilters } = await import('../src/lib/filters.js')
+  const pool = [
+    mk('edible', 'Scientists create noodle-like battery that can be eaten', 'Edible battery powers medical implants inside the body.', ['science', 'technology']),
+    mk('death-ai', 'AI model predicts risk of death from one photo', 'Assesses facial features for heart disease and diabetes.', ['science', 'technology']),
+    mk('joint', 'Why should you prioritise joint health before turning 40?', 'Muscle strengthening protects cartilage and lowers arthritis risk.', ['health']),
+    mk('bill', 'Parent Care Leave Bill introduced in Rajya Sabha', 'Employees caring for parents aged 60 or older.', ['health']),
+    mk('ins', 'Insurance claims, card rewards and airfares in focus in 2026', 'Rejected health insurance claim despite premiums.', ['health', 'business']),
+    mk('fish', '49-year-old paddlefish recaptured 31 years after tagging', 'Missouri angler caught a 57-pound paddlefish.', ['science']),
+    mk('sc', "Supreme Court's landmark judgments and interventions in 2026", 'Food warning labels and menstrual hygiene rights.', ['health']),
+  ]
+  const kept = applyFilters(pool, P.filters)
+  ok(kept.map((x: any) => x.id).join(',') === 'edible,death-ai,joint', `health-wellness filters cleanly → ${kept.map((x: any) => x.id).join(',')}`)
+  const balanced = pickBalanced(kept, P.filters.keywords!, 3, { themes: th, counts: {}, maxPerTheme: 1, now: Date.parse('2026-12-27T08:10:00Z') })
+  const themes = balanced.picked.map((x) => balanced.themeOf.get(x.id))
+  ok(balanced.picked.length === 2 || new Set(themes).size === balanced.picked.length, `health-wellness themes distinct → ${themes.join(',')}`)
+}
+
+// card style config parsed properly
+{
+  const cardCfg = configFromEnv({ TELEGRAM_STYLE: 'card', TELEGRAM_CARD_BRAND: 'Timeless Enclave' })
+  ok(cardCfg.style === 'card' && cardCfg.cardBrand === 'Timeless Enclave', 'TELEGRAM_STYLE=card and TELEGRAM_CARD_BRAND parsed')
+  ok(configFromEnv({}).style === 'default', 'TELEGRAM_STYLE defaults to default')
+}
+
 console.log(failures ? `\n${failures} failed` : '\nAll telegram checks passed')
 process.exit(failures ? 1 : 0)

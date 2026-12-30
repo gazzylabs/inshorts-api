@@ -6,6 +6,12 @@
       "timezone": "Asia/Kolkata",
       "path": "/v1/telegram/run",
       "requestMethod": "GET"
+    },
+    "telegram-health-morning": {
+      "schedule": "15 7 * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/v1/telegram/run-health",
+      "requestMethod": "GET"
     }
   }
 }
