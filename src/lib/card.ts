@@ -8,13 +8,18 @@ import { hasContextLine } from './formats.js'
 import type { Article } from './types.js'
 
 /**
- * Designed for crisp legibility BOTH at native 1080px AND after Telegram sendPhoto's
- * 1280px max-side downscale + JPEG recompression (eliminates the dead black void that
- * previously forced 1080×2050 down to 674×1280).
+ * Renders a dark-mode Inshorts card PNG matching real Android screenshots:
+ * - Official Inshorts squircle icon (assets/inshorts-icon.png)
+ * - Real Roboto Light (300) body / Medium (500) headline / Bold (700) wordmark
+ * - True floating stadium pills (inshorts + save/share) composited 50/50 across the photo seam via sharp
+ * - Compact 1080×1640–1700 proportion so Telegram's 1280px preview keeps sharp ~830px text width
  */
 const CARD_WIDTH = 1080
 const PAD_LEFT = 36
 const PAD_RIGHT = 40
+const PILL_HEIGHT = 76
+const PILL_HALF = PILL_HEIGHT / 2
+const PILL_INSET = 16
 
 let assetCache: { light: Buffer; regular: Buffer; medium: Buffer; bold: Buffer; iconDataUrl: string } | null = null
 
@@ -42,7 +47,6 @@ function loadAssets() {
 
 interface FetchedImage {
   rawBuffer: Buffer
-  dataUrl: string
   width: number | null
   height: number | null
 }
@@ -61,13 +65,7 @@ async function fetchImage(url: string | null | undefined): Promise<FetchedImage 
     const rawBuffer = Buffer.from(await res.arrayBuffer())
     if (rawBuffer.length < 512) return null
     const meta = await sharp(rawBuffer).metadata()
-    const jpegBuf = await sharp(rawBuffer).flatten({ background: '#11161d' }).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toBuffer()
-    return {
-      rawBuffer,
-      dataUrl: `data:image/jpeg;base64,${jpegBuf.toString('base64')}`,
-      width: meta.width ?? null,
-      height: meta.height ?? null,
-    }
+    return { rawBuffer, width: meta.width ?? null, height: meta.height ?? null }
   } catch {
     return null
   }
@@ -116,7 +114,20 @@ function estimateLines(text: string, maxCharsPerLine: number): number {
   return lines
 }
 
-/** Darker muted blurred photo footer so white/gray text stays crisp even after JPEG compression. */
+async function renderSatoriPng(node: VNode, width: number, height: number, fonts: ReturnType<typeof loadAssets>): Promise<Buffer> {
+  const svg = await satori(node as unknown as Parameters<typeof satori>[0], {
+    width,
+    height,
+    fonts: [
+      { name: 'Roboto', data: fonts.light, weight: 300, style: 'normal' },
+      { name: 'Roboto', data: fonts.regular, weight: 400, style: 'normal' },
+      { name: 'Roboto', data: fonts.medium, weight: 500, style: 'normal' },
+      { name: 'Roboto', data: fonts.bold, weight: 700, style: 'normal' },
+    ],
+  })
+  return Buffer.from(new Resvg(svg, { fitTo: { mode: 'width', value: width } }).render().asPng())
+}
+
 async function blurredBottomStrip(rawBuffer: Buffer | null, width: number, height: number): Promise<string | null> {
   if (!rawBuffer) return null
   try {
@@ -147,48 +158,31 @@ const h = (type: string, props: Record<string, unknown>, ...children: (VNode | s
   },
 })
 
-/** Official Inshorts app squircle icon loaded from assets/inshorts-icon.png. */
-function inshortsIconImg(iconDataUrl: string): VNode {
-  return h('img', {
-    src: iconDataUrl,
-    width: 44,
-    height: 44,
-    style: { width: '44px', height: '44px', display: 'flex' },
-  })
-}
-
-/** Crisp outline bookmark icon with slightly heavier stroke so it survives Telegram downscaling. */
 function bookmarkIconSvg(): VNode {
   return h(
     'svg',
     { width: '36', height: '36', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
     h('path', {
       d: 'M6 4a1.8 1.8 0 0 1 1.8-1.8h8.4A1.8 1.8 0 0 1 18 4v17.2l-6-4.2-6 4.2V4z',
-      stroke: '#E2E5E9',
-      strokeWidth: '2.25',
+      stroke: '#C9CDD2',
+      strokeWidth: '2.2',
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
     }),
   )
 }
 
-/** Crisp outline share icon sized to stay razor sharp after Telegram downscaling. */
 function shareIconSvg(): VNode {
   return h(
     'svg',
     { width: '36', height: '36', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
-    h('circle', { cx: '18', cy: '5.5', r: '2.85', stroke: '#E2E5E9', strokeWidth: '2.25' }),
-    h('circle', { cx: '6', cy: '12', r: '2.85', stroke: '#E2E5E9', strokeWidth: '2.25' }),
-    h('circle', { cx: '18', cy: '18.5', r: '2.85', stroke: '#E2E5E9', strokeWidth: '2.25' }),
-    h('path', { d: 'M8.5 10.7l7-3.9M8.5 13.3l7 3.9', stroke: '#E2E5E9', strokeWidth: '2.25', strokeLinecap: 'round' }),
+    h('circle', { cx: '18', cy: '5.5', r: '2.85', stroke: '#C9CDD2', strokeWidth: '2.2' }),
+    h('circle', { cx: '6', cy: '12', r: '2.85', stroke: '#C9CDD2', strokeWidth: '2.2' }),
+    h('circle', { cx: '18', cy: '18.5', r: '2.85', stroke: '#C9CDD2', strokeWidth: '2.2' }),
+    h('path', { d: 'M8.5 10.7l7-3.9M8.5 13.3l7 3.9', stroke: '#C9CDD2', strokeWidth: '2.2', strokeLinecap: 'round' }),
   )
 }
 
-/**
- * Renders a crisp, dark-mode Inshorts card PNG tuned for maximum legibility inside Telegram:
- * compact vertical proportions (no dead 400px black void), high-contrast WCAG-passing Roboto
- * typography, unified 36px left axis, smooth curved seam tabs, and full-bleed blurred footer.
- */
 export async function renderArticleCard(a: Article, opts: CardOptions = {}): Promise<Buffer> {
   const assets = loadAssets()
   const img = await fetchImage(a.imageUrl)
@@ -197,7 +191,6 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
   const pillLabel = (opts.brand?.trim() || 'inshorts').slice(0, 26)
   const useInshortsMark = pillLabel.toLowerCase() === 'inshorts'
 
-  // Balanced photo height (~600–690px) keeps aspect ratio crisp while letting Telegram preserve ~860–920px width
   const naturalHeight = img?.width && img?.height ? Math.round((CARD_WIDTH * img.height) / img.width) : 640
   const imageHeight = Math.max(590, Math.min(680, naturalHeight))
 
@@ -206,8 +199,6 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
   const bottomText = hasBottom ? a.subtitle!.trim() : ''
 
   const contentWidth = CARD_WIDTH - PAD_LEFT - PAD_RIGHT
-  const tabHeight = 76
-
   const titleFontSize = 52
   const titleLineHeight = 1.26
   const bodyFontSize = 44
@@ -217,7 +208,8 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
   const bodyLines = estimateLines(bodyText, 44)
   const bottomLines = hasBottom ? estimateLines(bottomText, 48) : 0
 
-  const topPad = 28
+  // Leave lower half of floating seam pill (38px) + 26px clean breathing room before headline
+  const topPad = PILL_HALF + 26
   const titleToBodyGap = 18
   const bodyToBylineGap = 28
   const bottomPad = hasBottom ? 44 : 52
@@ -230,117 +222,33 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
       (byline ? bodyToBylineGap + 38 : 0) +
       bottomPad,
   )
-
   const bottomStripHeight = hasBottom ? Math.max(166, 98 + bottomLines * 46) : 0
-  const totalHeight = imageHeight + bodySectionHeight + bottomStripHeight
+  const lowerHeight = bodySectionHeight + bottomStripHeight
+  const totalHeight = imageHeight + lowerHeight
 
+  // 1. Top photo buffer (any input format including WebP/AVIF handled cleanly by sharp)
+  const photoBuf = img
+    ? await sharp(img.rawBuffer).flatten({ background: '#11161d' }).resize(CARD_WIDTH, imageHeight, { fit: 'cover', position: 'center' }).png().toBuffer()
+    : await sharp({
+        create: { width: CARD_WIDTH, height: imageHeight, channels: 4, background: { r: 17, g: 22, b: 29, alpha: 1 } },
+      })
+        .png()
+        .toBuffer()
+
+  // 2. Lower text body + optional blurred footer
   const bottomBgUrl = hasBottom ? await blurredBottomStrip(img?.rawBuffer ?? null, CARD_WIDTH, bottomStripHeight) : null
-
-  const tree = h(
+  const lowerNode = h(
     'div',
     {
       style: {
         width: `${CARD_WIDTH}px`,
-        height: `${totalHeight}px`,
+        height: `${lowerHeight}px`,
         display: 'flex',
         flexDirection: 'column',
         backgroundColor: '#000000',
         fontFamily: 'Roboto',
-        position: 'relative',
       },
     },
-    // Top image banner with symmetrical smooth curved seam tabs
-    h(
-      'div',
-      {
-        style: {
-          width: `${CARD_WIDTH}px`,
-          height: `${imageHeight}px`,
-          display: 'flex',
-          backgroundColor: '#11161d',
-          backgroundImage: img ? undefined : 'linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0a192f 100%)',
-          overflow: 'hidden',
-          position: 'relative',
-        },
-      },
-      img
-        ? h('img', {
-            src: img.dataUrl,
-            width: CARD_WIDTH,
-            height: imageHeight,
-            style: {
-              width: `${CARD_WIDTH}px`,
-              height: `${imageHeight}px`,
-              objectFit: 'cover',
-              objectPosition: 'center',
-            },
-          })
-        : null,
-      // Left tab aligned precisely to PAD_LEFT (36px)
-      h(
-        'div',
-        {
-          style: {
-            position: 'absolute',
-            bottom: '0px',
-            left: '0px',
-            height: `${tabHeight}px`,
-            display: 'flex',
-            alignItems: 'center',
-            backgroundColor: '#000000',
-            borderTopRightRadius: '40px',
-            padding: `12px 44px 4px ${PAD_LEFT}px`,
-            gap: '14px',
-          },
-        },
-        useInshortsMark
-          ? inshortsIconImg(assets.iconDataUrl)
-          : h('div', {
-              style: {
-                width: '14px',
-                height: '14px',
-                borderRadius: '4px',
-                backgroundColor: '#E83E34',
-                display: 'flex',
-              },
-            }),
-        h(
-          'div',
-          {
-            style: {
-              color: '#FFFFFF',
-              fontSize: '37px',
-              fontWeight: 700,
-              letterSpacing: '-0.015em',
-              display: 'flex',
-              paddingBottom: '2px',
-            },
-          },
-          pillLabel,
-        ),
-      ),
-      // Right tab matching height & curve symmetrically
-      h(
-        'div',
-        {
-          style: {
-            position: 'absolute',
-            bottom: '0px',
-            right: '0px',
-            height: `${tabHeight}px`,
-            display: 'flex',
-            alignItems: 'center',
-            backgroundColor: '#000000',
-            borderTopLeftRadius: '40px',
-            padding: `12px ${PAD_RIGHT}px 4px 40px`,
-            gap: '42px',
-          },
-        },
-        bookmarkIconSvg(),
-        shareIconSvg(),
-      ),
-    ),
-    // Pure black body with WCAG-friendly contrast so Telegram JPEG compression stays razor legible
     h(
       'div',
       {
@@ -397,7 +305,6 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
           )
         : null,
     ),
-    // Full-bleed edge-to-edge darkened blurred footer with high-contrast legible copy
     hasBottom
       ? h(
           'div',
@@ -418,14 +325,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                 src: bottomBgUrl,
                 width: CARD_WIDTH,
                 height: bottomStripHeight,
-                style: {
-                  position: 'absolute',
-                  top: '0px',
-                  left: '0px',
-                  width: `${CARD_WIDTH}px`,
-                  height: `${bottomStripHeight}px`,
-                  objectFit: 'cover',
-                },
+                style: { position: 'absolute', top: '0px', left: '0px', width: `${CARD_WIDTH}px`, height: `${bottomStripHeight}px`, objectFit: 'cover' },
               })
             : null,
           h('div', {
@@ -450,50 +350,71 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                 gap: '10px',
               },
             },
-            h(
-              'div',
-              {
-                style: {
-                  width: `${contentWidth}px`,
-                  color: '#ECEEEF',
-                  fontSize: '39px',
-                  fontWeight: 400,
-                  lineHeight: 1.24,
-                },
-              },
-              bottomText,
-            ),
-            h(
-              'div',
-              {
-                style: {
-                  width: `${contentWidth}px`,
-                  color: '#BAC0C7',
-                  fontSize: '35px',
-                  fontWeight: 300,
-                  lineHeight: 1.24,
-                },
-              },
-              'Tap to know more',
-            ),
+            h('div', { style: { width: `${contentWidth}px`, color: '#ECEEEF', fontSize: '39px', fontWeight: 400, lineHeight: 1.24 } }, bottomText),
+            h('div', { style: { width: `${contentWidth}px`, color: '#BAC0C7', fontSize: '35px', fontWeight: 300, lineHeight: 1.24 } }, 'Tap to know more'),
           ),
         )
       : null,
   )
 
-  const svg = await satori(tree as unknown as Parameters<typeof satori>[0], {
-    width: CARD_WIDTH,
-    height: totalHeight,
-    fonts: [
-      { name: 'Roboto', data: assets.light, weight: 300, style: 'normal' },
-      { name: 'Roboto', data: assets.regular, weight: 400, style: 'normal' },
-      { name: 'Roboto', data: assets.medium, weight: 500, style: 'normal' },
-      { name: 'Roboto', data: assets.bold, weight: 700, style: 'normal' },
-    ],
-  })
+  // 3. Two true floating stadium pills (transparent corners, 50/50 centered on seam via sharp.composite)
+  const leftPillW = useInshortsMark ? 270 : Math.min(340, Math.max(200, 96 + pillLabel.length * 19))
+  const leftPillNode = h(
+    'div',
+    {
+      style: {
+        width: `${leftPillW}px`,
+        height: `${PILL_HEIGHT}px`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#000000',
+        borderRadius: `${PILL_HALF}px`,
+        gap: '13px',
+        fontFamily: 'Roboto',
+      },
+    },
+    useInshortsMark
+      ? h('img', { src: assets.iconDataUrl, width: 44, height: 44, style: { width: '44px', height: '44px', display: 'flex' } })
+      : h('div', { style: { width: '14px', height: '14px', borderRadius: '4px', backgroundColor: '#E83E34', display: 'flex' } }),
+    h('div', { style: { color: '#FFFFFF', fontSize: '37px', fontWeight: 700, letterSpacing: '-0.015em', display: 'flex', paddingBottom: '2px' } }, pillLabel),
+  )
 
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: CARD_WIDTH },
+  const rightPillW = 204
+  const rightPillNode = h(
+    'div',
+    {
+      style: {
+        width: `${rightPillW}px`,
+        height: `${PILL_HEIGHT}px`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#000000',
+        borderRadius: `${PILL_HALF}px`,
+        gap: '46px',
+      },
+    },
+    bookmarkIconSvg(),
+    shareIconSvg(),
+  )
+
+  const [lowerBuf, leftPillBuf, rightPillBuf] = await Promise.all([
+    renderSatoriPng(lowerNode, CARD_WIDTH, lowerHeight, assets),
+    renderSatoriPng(leftPillNode, leftPillW, PILL_HEIGHT, assets),
+    renderSatoriPng(rightPillNode, rightPillW, PILL_HEIGHT, assets),
+  ])
+
+  const pillTop = imageHeight - PILL_HALF
+  return sharp({
+    create: { width: CARD_WIDTH, height: totalHeight, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } },
   })
-  return Buffer.from(resvg.render().asPng())
+    .composite([
+      { input: photoBuf, left: 0, top: 0 },
+      { input: lowerBuf, left: 0, top: imageHeight },
+      { input: leftPillBuf, left: PILL_INSET, top: pillTop },
+      { input: rightPillBuf, left: CARD_WIDTH - PILL_INSET - rightPillW, top: pillTop },
+    ])
+    .png()
+    .toBuffer()
 }
