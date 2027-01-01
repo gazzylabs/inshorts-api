@@ -10,7 +10,7 @@ import type { Article } from './types.js'
 const CARD_WIDTH = 1080
 const PAD_X = 46
 
-let fontCache: { regular: Buffer; medium: Buffer; semibold: Buffer; bold: Buffer } | null = null
+let fontCache: { regular: Buffer; medium: Buffer; bold: Buffer } | null = null
 
 function loadFonts() {
   if (fontCache) return fontCache
@@ -20,17 +20,16 @@ function loadFonts() {
   ]
   for (const dir of candidates) {
     try {
-      const regular = readFileSync(resolve(dir, 'Inter-Regular.ttf'))
-      const medium = readFileSync(resolve(dir, 'Inter-Medium.ttf'))
-      const semibold = readFileSync(resolve(dir, 'Inter-SemiBold.ttf'))
-      const bold = readFileSync(resolve(dir, 'Inter-Bold.ttf'))
-      fontCache = { regular, medium, semibold, bold }
+      const regular = readFileSync(resolve(dir, 'Roboto-Regular.ttf'))
+      const medium = readFileSync(resolve(dir, 'Roboto-Medium.ttf'))
+      const bold = readFileSync(resolve(dir, 'Roboto-Bold.ttf'))
+      fontCache = { regular, medium, bold }
       return fontCache
     } catch {
       // try next path
     }
   }
-  throw new Error('Card fonts not found in assets/fonts')
+  throw new Error('Card fonts (Roboto-*.ttf) not found in assets/fonts')
 }
 
 interface FetchedImage {
@@ -110,14 +109,14 @@ function estimateLines(text: string, maxCharsPerLine: number): number {
   return lines
 }
 
-/** Builds a real blurred, darkened photo strip matching the Inshorts app footer. */
+/** Builds a real blurred, softly darkened photo strip matching the Inshorts app footer. */
 async function blurredBottomStrip(rawBuffer: Buffer | null, width: number, height: number): Promise<string | null> {
   if (!rawBuffer) return null
   try {
     const png = await sharp(rawBuffer)
       .resize(width, height, { fit: 'cover', position: 'center' })
-      .blur(38)
-      .modulate({ brightness: 0.36, saturation: 1.3 })
+      .blur(65)
+      .modulate({ brightness: 0.34, saturation: 1.35 })
       .png()
       .toBuffer()
     return `data:image/png;base64,${png.toString('base64')}`
@@ -141,52 +140,59 @@ const h = (type: string, props: Record<string, unknown>, ...children: (VNode | s
   },
 })
 
-/** Crisp Inshorts coral-red rounded square icon mark. */
+/** Crisp Inshorts coral-red rounded square icon mark with fine white dot-and-bar glyph. */
 function inshortsIconSvg(): VNode {
   return h(
     'svg',
-    { width: '38', height: '38', viewBox: '0 0 38 38', fill: 'none', style: { display: 'flex' } },
-    h('rect', { width: '38', height: '38', rx: '8', fill: '#E8423A' }),
-    h('rect', { x: '7', y: '9', width: '5', height: '5', rx: '1.5', fill: '#FFFFFF' }),
-    h('rect', { x: '15', y: '9', width: '16', height: '5', rx: '1.5', fill: '#FFFFFF' }),
-    h('rect', { x: '7', y: '17', width: '16', height: '5', rx: '1.5', fill: '#FFFFFF' }),
-    h('rect', { x: '26', y: '17', width: '5', height: '5', rx: '1.5', fill: '#FFFFFF' }),
-    h('rect', { x: '7', y: '25', width: '5', height: '5', rx: '1.5', fill: '#FFFFFF' }),
-    h('rect', { x: '15', y: '25', width: '16', height: '5', rx: '1.5', fill: '#FFFFFF' }),
+    { width: '40', height: '40', viewBox: '0 0 40 40', fill: 'none', style: { display: 'flex' } },
+    h('rect', { width: '40', height: '40', rx: '9', fill: '#ED453B' }),
+    // Row 1: short pill + two crisp dots
+    h('rect', { x: '9.5', y: '11.5', width: '9', height: '3.2', rx: '1.6', fill: '#FFFFFF' }),
+    h('circle', { cx: '23', cy: '13.1', r: '1.8', fill: '#FFFFFF' }),
+    h('circle', { cx: '28.5', cy: '13.1', r: '1.8', fill: '#FFFFFF' }),
+    // Row 2: dot + dot + dot + dot
+    h('circle', { cx: '11.3', cy: '20', r: '1.8', fill: '#FFFFFF' }),
+    h('circle', { cx: '17', cy: '20', r: '1.8', fill: '#FFFFFF' }),
+    h('circle', { cx: '23', cy: '20', r: '1.8', fill: '#FFFFFF' }),
+    h('circle', { cx: '28.5', cy: '20', r: '1.8', fill: '#FFFFFF' }),
+    // Row 3: dot + dot + short pill
+    h('circle', { cx: '11.3', cy: '26.9', r: '1.8', fill: '#FFFFFF' }),
+    h('circle', { cx: '17', cy: '26.9', r: '1.8', fill: '#FFFFFF' }),
+    h('rect', { x: '21.2', y: '25.3', width: '9.1', height: '3.2', rx: '1.6', fill: '#FFFFFF' }),
   )
 }
 
-/** Outline bookmark icon matching the real Inshorts card right tab. */
+/** Outline bookmark icon matched to the real Inshorts right tab (softer gray, crisp stroke). */
 function bookmarkIconSvg(): VNode {
   return h(
     'svg',
-    { width: '34', height: '34', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
+    { width: '32', height: '32', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
     h('path', {
-      d: 'M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17l-6-4-6 4V4z',
-      stroke: '#E8EAED',
-      strokeWidth: '1.9',
+      d: 'M6 4a1.8 1.8 0 0 1 1.8-1.8h8.4A1.8 1.8 0 0 1 18 4v17.2l-6-4.2-6 4.2V4z',
+      stroke: '#C8CBCE',
+      strokeWidth: '2.1',
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
     }),
   )
 }
 
-/** Outline share icon matching the real Inshorts card right tab. */
+/** Outline share icon matched to the real Inshorts right tab. */
 function shareIconSvg(): VNode {
   return h(
     'svg',
-    { width: '34', height: '34', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
-    h('circle', { cx: '18', cy: '5', r: '2.6', stroke: '#E8EAED', strokeWidth: '1.9' }),
-    h('circle', { cx: '6', cy: '12', r: '2.6', stroke: '#E8EAED', strokeWidth: '1.9' }),
-    h('circle', { cx: '18', cy: '19', r: '2.6', stroke: '#E8EAED', strokeWidth: '1.9' }),
-    h('path', { d: 'M8.4 10.7l7.2-4.4M8.4 13.3l7.2 4.4', stroke: '#E8EAED', strokeWidth: '1.9', strokeLinecap: 'round' }),
+    { width: '32', height: '32', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
+    h('circle', { cx: '18', cy: '5.5', r: '2.8', stroke: '#C8CBCE', strokeWidth: '2.1' }),
+    h('circle', { cx: '6', cy: '12', r: '2.8', stroke: '#C8CBCE', strokeWidth: '2.1' }),
+    h('circle', { cx: '18', cy: '18.5', r: '2.8', stroke: '#C8CBCE', strokeWidth: '2.1' }),
+    h('path', { d: 'M8.5 10.7l7-3.9M8.5 13.3l7 3.9', stroke: '#C8CBCE', strokeWidth: '2.1', strokeLinecap: 'round' }),
   )
 }
 
 /**
- * Renders a faithful dark-mode Inshorts mobile card PNG matching real app screenshots:
- * tall vertical silhouette, symmetrical seam tabs, crisp 47px/41px typography,
- * pure #000000 body with natural breathing room, and photo-blurred tinted bottom bar.
+ * Renders a faithful dark-mode Inshorts Android card PNG measured directly from
+ * real app screenshots: Roboto typography, smooth half-pill seam tabs, crisp dot-grid
+ * inshorts mark, authentic 1080×1800–2000 proportion, and photo-blurred rounded footer.
  */
 export async function renderArticleCard(a: Article, opts: CardOptions = {}): Promise<Buffer> {
   const fonts = loadFonts()
@@ -196,33 +202,34 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
   const pillLabel = (opts.brand?.trim() || 'inshorts').slice(0, 26)
   const useInshortsMark = pillLabel.toLowerCase() === 'inshorts'
 
-  // Authentic mobile card photo proportion (~41-44% of card height)
+  // Measured from uploaded screenshots: photo spans ~38-43.5% of tall card (740–810px at 1080w)
   const naturalHeight = img?.width && img?.height ? Math.round((CARD_WIDTH * img.height) / img.width) : 780
-  const imageHeight = Math.max(740, Math.min(840, naturalHeight))
+  const imageHeight = Math.max(720, Math.min(820, naturalHeight))
 
   const titleText = a.title.trim()
   const bodyText = (a.content ?? '').trim()
   const bottomText = hasBottom ? a.subtitle!.trim() : ''
 
   const contentWidth = CARD_WIDTH - PAD_X * 2
-  const tabHeight = 68
+  const tabHeight = 62
 
-  const titleFontSize = 48
-  const titleLineHeight = 1.26
-  const bodyFontSize = 41
+  // Measured against Roboto metrics in real screenshots
+  const titleFontSize = 46
+  const titleLineHeight = 1.28
+  const bodyFontSize = 39
   const bodyLineHeight = 1.50
 
-  const titleLines = estimateLines(titleText, 38)
-  const bodyLines = estimateLines(bodyText, 44)
-  const minBodyHeight = titleLines * titleFontSize * titleLineHeight + 20 + bodyLines * bodyFontSize * bodyLineHeight + (byline ? 64 : 0) + 120
+  const titleLines = estimateLines(titleText, 40)
+  const bodyLines = estimateLines(bodyText, 47)
+  const minBodyHeight =
+    titleLines * titleFontSize * titleLineHeight + 20 + bodyLines * bodyFontSize * bodyLineHeight + (byline ? 62 : 0) + 120
 
-  const bottomStripHeight = hasBottom ? 156 : 0
-  // Match real tall phone card silhouette (1080×1840–2000) with natural black space under the byline
-  const targetMinTotal = hasBottom ? 1940 : 1780
+  const bottomStripHeight = hasBottom ? 168 : 0
+  // Tall vertical mobile silhouette matching 1052×2000 and 1079×1792 screenshots
+  const targetMinTotal = hasBottom ? 1980 : 1790
   const totalHeight = Math.max(targetMinTotal, Math.ceil(imageHeight + minBodyHeight + bottomStripHeight))
   const bodySectionHeight = totalHeight - imageHeight - bottomStripHeight
 
-  // Pre-render real photo-tinted blurred background for the bottom strip when present
   const bottomBgUrl = hasBottom ? await blurredBottomStrip(img?.rawBuffer ?? null, CARD_WIDTH, bottomStripHeight) : null
 
   const tree = h(
@@ -234,11 +241,11 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         display: 'flex',
         flexDirection: 'column',
         backgroundColor: '#000000',
-        fontFamily: 'Inter',
+        fontFamily: 'Roboto',
         position: 'relative',
       },
     },
-    // Top image banner with symmetrical left (inshorts) + right (bookmark & share) black seam tabs
+    // Top image banner with smooth curved black seam tabs (left: inshorts, right: bookmark + share)
     h(
       'div',
       {
@@ -265,7 +272,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             },
           })
         : null,
-      // Left seamless black tab
+      // Left smooth half-pill tab
       h(
         'div',
         {
@@ -277,9 +284,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             display: 'flex',
             alignItems: 'center',
             backgroundColor: '#000000',
-            borderTopRightRadius: '26px',
-            padding: '12px 34px 4px 36px',
-            gap: '12px',
+            borderTopRightRadius: '34px',
+            padding: '10px 38px 4px 36px',
+            gap: '13px',
           },
         },
         useInshortsMark
@@ -289,7 +296,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                 width: '14px',
                 height: '14px',
                 borderRadius: '4px',
-                backgroundColor: '#E8423A',
+                backgroundColor: '#ED453B',
                 display: 'flex',
               },
             }),
@@ -300,7 +307,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
               color: '#FFFFFF',
               fontSize: '34px',
               fontWeight: 700,
-              letterSpacing: '-0.025em',
+              letterSpacing: '-0.015em',
               display: 'flex',
               paddingBottom: '2px',
             },
@@ -308,7 +315,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
           pillLabel,
         ),
       ),
-      // Right seamless black tab (bookmark + share outline icons)
+      // Right smooth half-pill tab (bookmark + share)
       h(
         'div',
         {
@@ -320,8 +327,8 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             display: 'flex',
             alignItems: 'center',
             backgroundColor: '#000000',
-            borderTopLeftRadius: '26px',
-            padding: '12px 36px 4px 32px',
+            borderTopLeftRadius: '34px',
+            padding: '10px 36px 4px 36px',
             gap: '34px',
           },
         },
@@ -329,7 +336,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         shareIconSvg(),
       ),
     ),
-    // Pure black main body with generous bottom breathing room (exact match to real app screenshots)
+    // Pure black main body
     h(
       'div',
       {
@@ -338,7 +345,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
           height: `${bodySectionHeight}px`,
           display: 'flex',
           flexDirection: 'column',
-          padding: `22px ${PAD_X}px 40px ${PAD_X}px`,
+          padding: `18px ${PAD_X}px 36px ${PAD_X}px`,
           backgroundColor: '#000000',
         },
       },
@@ -347,11 +354,11 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         {
           style: {
             width: `${contentWidth}px`,
-            color: '#F5F6F7',
+            color: '#FFFFFF',
             fontSize: `${titleFontSize}px`,
-            fontWeight: 600,
+            fontWeight: 500,
             lineHeight: titleLineHeight,
-            letterSpacing: '-0.015em',
+            letterSpacing: '-0.01em',
           },
         },
         titleText,
@@ -361,7 +368,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         {
           style: {
             width: `${contentWidth}px`,
-            color: '#B8BABC',
+            color: '#A5A7AB',
             fontSize: `${bodyFontSize}px`,
             fontWeight: 400,
             lineHeight: bodyLineHeight,
@@ -376,8 +383,8 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             {
               style: {
                 width: `${contentWidth}px`,
-                color: '#6C6F75',
-                fontSize: '28px',
+                color: '#5C5F66',
+                fontSize: '27px',
                 fontWeight: 400,
                 marginTop: '24px',
               },
@@ -386,7 +393,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
           )
         : null,
     ),
-    // Bottom blurred tinted strip (matching the exact 2-line footer in Inshorts dark-mode screenshots)
+    // Bottom softly rounded blurred tinted strip (exact match to real Inshorts screenshots)
     hasBottom
       ? h(
           'div',
@@ -399,7 +406,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
               justifyContent: 'center',
               position: 'relative',
               overflow: 'hidden',
-              backgroundColor: '#0d1216',
+              backgroundColor: '#0e1318',
+              borderTopLeftRadius: '26px',
+              borderTopRightRadius: '26px',
             },
           },
           bottomBgUrl
@@ -417,6 +426,18 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                 },
               })
             : null,
+          // Subtle top dark feather so the rounded strip blends naturally out of pure black
+          h('div', {
+            style: {
+              position: 'absolute',
+              top: '0px',
+              left: '0px',
+              width: `${CARD_WIDTH}px`,
+              height: '36px',
+              display: 'flex',
+              backgroundImage: 'linear-gradient(to bottom, rgba(0,0,0,0.48) 0%, rgba(0,0,0,0) 100%)',
+            },
+          }),
           h(
             'div',
             {
@@ -424,19 +445,19 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                 position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
-                padding: `0px ${PAD_X}px`,
-                gap: '6px',
+                padding: `0px 52px`,
+                gap: '8px',
               },
             },
             h(
               'div',
               {
                 style: {
-                  width: `${contentWidth}px`,
-                  color: '#DADDE0',
+                  width: `${CARD_WIDTH - 104}px`,
+                  color: '#D8DADC',
                   fontSize: '33px',
-                  fontWeight: 400,
-                  lineHeight: 1.28,
+                  fontWeight: 500,
+                  lineHeight: 1.25,
                 },
               },
               bottomText,
@@ -445,8 +466,8 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
               'div',
               {
                 style: {
-                  width: `${contentWidth}px`,
-                  color: '#9A9EA4',
+                  width: `${CARD_WIDTH - 104}px`,
+                  color: '#8E9296',
                   fontSize: '30px',
                   fontWeight: 400,
                   lineHeight: 1.25,
@@ -463,10 +484,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
     width: CARD_WIDTH,
     height: totalHeight,
     fonts: [
-      { name: 'Inter', data: fonts.regular, weight: 400, style: 'normal' },
-      { name: 'Inter', data: fonts.medium, weight: 500, style: 'normal' },
-      { name: 'Inter', data: fonts.semibold, weight: 600, style: 'normal' },
-      { name: 'Inter', data: fonts.bold, weight: 700, style: 'normal' },
+      { name: 'Roboto', data: fonts.regular, weight: 400, style: 'normal' },
+      { name: 'Roboto', data: fonts.medium, weight: 500, style: 'normal' },
+      { name: 'Roboto', data: fonts.bold, weight: 700, style: 'normal' },
     ],
   })
 
