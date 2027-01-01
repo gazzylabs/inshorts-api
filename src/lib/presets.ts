@@ -210,7 +210,7 @@ export const PRESETS: Record<string, Preset> = {
         'cortisol', 'burnout', 'mindfulness', 'discover', 'discovery', 'study finds', 'risk of death', 'third thumb', 'glp-1',
         // health innovation (excluding routine hospital PR & non-human computing)
         'clinical trial', 'wearable', 'smartwatch', 'biomarker', 'biosensor', 'diagnostic', 'implant', 'implanted',
-        'edible', 'b-noodle', 'biotech', 'biomedical', 'therapy', 'facial feature', 'skin tone', 'spot heart attack',
+        'medical implant', 'medical device', 'edible', 'edible battery', 'b-noodle', 'biotech', 'biomedical', 'therapy', 'facial feature', 'skin tone', 'spot heart attack',
         'multiple cancers', 'blood test to screen', 'bathroom viruses', 'air pollution',
       ],
       minRelevance: 3,

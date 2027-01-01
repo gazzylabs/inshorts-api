@@ -291,7 +291,7 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
   const mk = (id: string, title: string, content = '', cats = ['health']) => ({ id, title, content, categories: cats, tags: cats, score: 400, imageUrl: 'https://img.test/a.jpg', publishedAt: '2026-12-27T08:00:00Z', timestamp: Date.parse('2026-12-27T08:00:00Z') }) as any
   const { applyFilters } = await import('../src/lib/filters.js')
   const pool = [
-    mk('edible', 'Scientists create noodle-like battery that can be eaten', 'Edible battery powers medical implants inside the body.', ['science', 'technology']),
+    mk('edible', 'Scientists create noodle-like battery that can be eaten', 'Edible battery powers medical devices implanted inside the body.', ['science', 'technology']),
     mk('death-ai', 'AI model predicts risk of death from one photo', 'Assesses facial features for heart disease and diabetes.', ['science', 'technology']),
     mk('joint', 'Why should you prioritise joint health before turning 40?', 'Muscle strengthening protects cartilage and lowers arthritis risk.', ['health']),
     mk('bill', 'Parent Care Leave Bill introduced in Rajya Sabha', 'Employees caring for parents aged 60 or older.', ['health']),
