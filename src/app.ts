@@ -349,7 +349,7 @@ const HEALTH_DEFAULTS: Record<string, string> = {
   TELEGRAM_PRESET: 'health-wellness',
   TELEGRAM_PICK: 'best',
   TELEGRAM_MAX_PER_RUN: '3',
-  TELEGRAM_MAX_AGE_MIN: '1440',
+  TELEGRAM_MAX_AGE_MIN: '2880',
   TELEGRAM_MAX_PER_THEME: '1',
   TELEGRAM_REQUIRE_IMAGE: 'true',
   TELEGRAM_DEDUPE: 'true',

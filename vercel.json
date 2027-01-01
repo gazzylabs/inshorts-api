@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/index.ts": {
+      "includeFiles": "assets/**"
+    }
+  },
   "schedules": {
     "telegram-autopost": {
       "schedule": "*/15 8-22 * * *",

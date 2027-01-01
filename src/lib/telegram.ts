@@ -235,7 +235,12 @@ export async function sendArticle(token: string, chatId: string, a: Article, cfg
   }
 
   if (cfg.style === 'card') {
-    const png = await renderArticleCard(a, { brand: cfg.cardBrand, timeZone: cfg.format.timeZone })
+    let png: Buffer
+    try {
+      png = await renderArticleCard(a, { brand: cfg.cardBrand, timeZone: cfg.format.timeZone })
+    } catch (err) {
+      return { ok: false, status: 500, description: `Card render failed: ${(err as Error).message}` }
+    }
     return attempt(() => {
       const form = new FormData()
       form.append('chat_id', chatId)

@@ -298,9 +298,12 @@ ok(r.sourceErrors?.length === 1 && r.candidates > 0, 'partial failure is reporte
     mk('ins', 'Insurance claims, card rewards and airfares in focus in 2026', 'Rejected health insurance claim despite premiums.', ['health', 'business']),
     mk('fish', '49-year-old paddlefish recaptured 31 years after tagging', 'Missouri angler caught a 57-pound paddlefish.', ['science']),
     mk('sc', "Supreme Court's landmark judgments and interventions in 2026", 'Food warning labels and menstrual hygiene rights.', ['health']),
+    mk('ha', 'New AI tool can spot heart attack risks in advance', 'Detects cardiovascular disease patterns years earlier.', ['health', 'technology']),
+    mk('bear', 'Himalayan black bears get special winter diet at Dachigam centre', 'Zoo staff prepare seasonal fruit diet.', ['environment', 'science']),
+    mk('cover', 'Delhi notifies ₹2 lakh health cover for construction workers', 'Government welfare scheme launched.', ['health']),
   ]
   const kept = applyFilters(pool, P.filters)
-  ok(kept.map((x: any) => x.id).join(',') === 'edible,death-ai,joint', `health-wellness filters cleanly → ${kept.map((x: any) => x.id).join(',')}`)
+  ok(kept.map((x: any) => x.id).join(',') === 'edible,death-ai,joint,ha', `health-wellness filters cleanly → ${kept.map((x: any) => x.id).join(',')}`)
   const balanced = pickBalanced(kept, P.filters.keywords!, 3, { themes: th, counts: {}, maxPerTheme: 1, now: Date.parse('2026-12-27T08:10:00Z') })
   const themes = balanced.picked.map((x) => balanced.themeOf.get(x.id))
   ok(balanced.picked.length === 2 || new Set(themes).size === balanced.picked.length, `health-wellness themes distinct → ${themes.join(',')}`)
