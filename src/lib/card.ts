@@ -16,26 +16,28 @@ const CARD_WIDTH = 1080
 const PAD_LEFT = 36
 const PAD_RIGHT = 40
 
-let fontCache: { regular: Buffer; medium: Buffer; bold: Buffer } | null = null
+let assetCache: { light: Buffer; regular: Buffer; medium: Buffer; bold: Buffer; iconDataUrl: string } | null = null
 
-function loadFonts() {
-  if (fontCache) return fontCache
+function loadAssets() {
+  if (assetCache) return assetCache
   const candidates = [
-    fileURLToPath(new URL('../../assets/fonts', import.meta.url)),
-    resolve(process.cwd(), 'assets/fonts'),
+    fileURLToPath(new URL('../../assets', import.meta.url)),
+    resolve(process.cwd(), 'assets'),
   ]
   for (const dir of candidates) {
     try {
-      const regular = readFileSync(resolve(dir, 'Roboto-Regular.ttf'))
-      const medium = readFileSync(resolve(dir, 'Roboto-Medium.ttf'))
-      const bold = readFileSync(resolve(dir, 'Roboto-Bold.ttf'))
-      fontCache = { regular, medium, bold }
-      return fontCache
+      const light = readFileSync(resolve(dir, 'fonts/Roboto-Light.ttf'))
+      const regular = readFileSync(resolve(dir, 'fonts/Roboto-Regular.ttf'))
+      const medium = readFileSync(resolve(dir, 'fonts/Roboto-Medium.ttf'))
+      const bold = readFileSync(resolve(dir, 'fonts/Roboto-Bold.ttf'))
+      const iconBuf = readFileSync(resolve(dir, 'inshorts-icon.png'))
+      assetCache = { light, regular, medium, bold, iconDataUrl: `data:image/png;base64,${iconBuf.toString('base64')}` }
+      return assetCache
     } catch {
       // try next path
     }
   }
-  throw new Error('Card fonts (Roboto-*.ttf) not found in assets/fonts')
+  throw new Error('Card assets (Roboto fonts / inshorts-icon.png) not found in assets/')
 }
 
 interface FetchedImage {
@@ -145,23 +147,14 @@ const h = (type: string, props: Record<string, unknown>, ...children: (VNode | s
   },
 })
 
-/** High-contrast Inshorts coral-red icon mark sized to stay sharp after Telegram resize. */
-function inshortsIconSvg(): VNode {
-  return h(
-    'svg',
-    { width: '44', height: '44', viewBox: '0 0 40 40', fill: 'none', style: { display: 'flex' } },
-    h('rect', { width: '40', height: '40', rx: '9', fill: '#E83E34' }),
-    h('rect', { x: '8.5', y: '10.8', width: '9.5', height: '4', rx: '2', fill: '#FFFFFF' }),
-    h('circle', { cx: '22.8', cy: '12.8', r: '2.15', fill: '#FFFFFF' }),
-    h('circle', { cx: '29', cy: '12.8', r: '2.15', fill: '#FFFFFF' }),
-    h('circle', { cx: '10.7', cy: '20', r: '2.15', fill: '#FFFFFF' }),
-    h('circle', { cx: '16.9', cy: '20', r: '2.15', fill: '#FFFFFF' }),
-    h('circle', { cx: '22.8', cy: '20', r: '2.15', fill: '#FFFFFF' }),
-    h('circle', { cx: '29', cy: '20', r: '2.15', fill: '#FFFFFF' }),
-    h('circle', { cx: '10.7', cy: '27.2', r: '2.15', fill: '#FFFFFF' }),
-    h('circle', { cx: '16.9', cy: '27.2', r: '2.15', fill: '#FFFFFF' }),
-    h('rect', { x: '21.1', y: '25.2', width: '10', height: '4', rx: '2', fill: '#FFFFFF' }),
-  )
+/** Official Inshorts app squircle icon loaded from assets/inshorts-icon.png. */
+function inshortsIconImg(iconDataUrl: string): VNode {
+  return h('img', {
+    src: iconDataUrl,
+    width: 44,
+    height: 44,
+    style: { width: '44px', height: '44px', display: 'flex' },
+  })
 }
 
 /** Crisp outline bookmark icon with slightly heavier stroke so it survives Telegram downscaling. */
@@ -197,7 +190,7 @@ function shareIconSvg(): VNode {
  * typography, unified 36px left axis, smooth curved seam tabs, and full-bleed blurred footer.
  */
 export async function renderArticleCard(a: Article, opts: CardOptions = {}): Promise<Buffer> {
-  const fonts = loadFonts()
+  const assets = loadAssets()
   const img = await fetchImage(a.imageUrl)
   const hasBottom = hasContextLine(a)
   const byline = buildByline(a, opts.timeZone)
@@ -301,7 +294,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
           },
         },
         useInshortsMark
-          ? inshortsIconSvg()
+          ? inshortsIconImg(assets.iconDataUrl)
           : h('div', {
               style: {
                 width: '14px',
@@ -369,7 +362,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             fontSize: `${titleFontSize}px`,
             fontWeight: 500,
             lineHeight: titleLineHeight,
-            letterSpacing: '-0.008em',
+            letterSpacing: '-0.005em',
           },
         },
         titleText,
@@ -379,9 +372,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         {
           style: {
             width: `${contentWidth}px`,
-            color: '#C8CBD0',
+            color: '#D2D5DA',
             fontSize: `${bodyFontSize}px`,
-            fontWeight: 400,
+            fontWeight: 300,
             lineHeight: bodyLineHeight,
             marginTop: `${titleToBodyGap}px`,
           },
@@ -394,9 +387,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             {
               style: {
                 width: `${contentWidth}px`,
-                color: '#888D95',
+                color: '#92979F',
                 fontSize: '31px',
-                fontWeight: 400,
+                fontWeight: 300,
                 marginTop: `${bodyToBylineGap}px`,
               },
             },
@@ -464,7 +457,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                   width: `${contentWidth}px`,
                   color: '#ECEEEF',
                   fontSize: '39px',
-                  fontWeight: 500,
+                  fontWeight: 400,
                   lineHeight: 1.24,
                 },
               },
@@ -475,9 +468,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
               {
                 style: {
                   width: `${contentWidth}px`,
-                  color: '#B4B9C0',
-                  fontSize: '34px',
-                  fontWeight: 400,
+                  color: '#BAC0C7',
+                  fontSize: '35px',
+                  fontWeight: 300,
                   lineHeight: 1.24,
                 },
               },
@@ -492,9 +485,10 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
     width: CARD_WIDTH,
     height: totalHeight,
     fonts: [
-      { name: 'Roboto', data: fonts.regular, weight: 400, style: 'normal' },
-      { name: 'Roboto', data: fonts.medium, weight: 500, style: 'normal' },
-      { name: 'Roboto', data: fonts.bold, weight: 700, style: 'normal' },
+      { name: 'Roboto', data: assets.light, weight: 300, style: 'normal' },
+      { name: 'Roboto', data: assets.regular, weight: 400, style: 'normal' },
+      { name: 'Roboto', data: assets.medium, weight: 500, style: 'normal' },
+      { name: 'Roboto', data: assets.bold, weight: 700, style: 'normal' },
     ],
   })
 
