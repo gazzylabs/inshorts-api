@@ -7,7 +7,7 @@ import { telegramPayload, toCsv, toJsonFeed, toRss } from './lib/formats.js'
 import { getArticle, getDigest, MAX_CATEGORIES, MAX_SCAN, queryNews, search } from './lib/news.js'
 import { listPresets, PRESETS } from './lib/presets.js'
 import { memoryStore, storeFromEnv } from './lib/store.js'
-import { configFromEnv, runPoster } from './lib/telegram.js'
+import { configFromEnv, localClock, runPoster } from './lib/telegram.js'
 import { LANGS, type Article, type Lang } from './lib/types.js'
 import { fetchFeed, fetchTrendingTopics, UpstreamError } from './lib/upstream.js'
 import { docsHtml, openapi } from './openapi.js'
@@ -331,15 +331,18 @@ app.get('/v1/articles/:id', async (c) => {
 // ---------- Telegram (optional integration) ----------
 
 /** Maps a prefixed channel env (e.g. HEALTH_TELEGRAM_*) onto standard TELEGRAM_* keys for configFromEnv. */
-function channelEnv(env: Record<string, string | undefined>, prefix: string, defaults: Record<string, string>) {
+function channelEnv(env: Record<string, string | undefined>, prefix: string, defaults: Record<string, string>, shareAi = true) {
   const out: Record<string, string | undefined> = { ...defaults }
   for (const [key, val] of Object.entries(env)) {
     if (key.startsWith(prefix) && val != null && val !== '') {
       out[`TELEGRAM_${key.slice(prefix.length)}`] = val
     }
   }
-  // Allow reusing the bot token, AI takeaway key, and timezone across channels when not overridden.
-  for (const shared of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_AI_KEY', 'TELEGRAM_AI_URL', 'TELEGRAM_AI_MODEL', 'TELEGRAM_TIMEZONE']) {
+  // Never inherit TELEGRAM_AI_* for human-only channels so no AI-generated lines are ever injected.
+  const sharedKeys = shareAi
+    ? ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_AI_KEY', 'TELEGRAM_AI_URL', 'TELEGRAM_AI_MODEL', 'TELEGRAM_TIMEZONE']
+    : ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_TIMEZONE']
+  for (const shared of sharedKeys) {
     if (!out[shared] && env[shared]) out[shared] = env[shared]
   }
   return out
@@ -347,7 +350,7 @@ function channelEnv(env: Record<string, string | undefined>, prefix: string, def
 
 const HEALTH_DEFAULTS: Record<string, string> = {
   TELEGRAM_PRESET: 'health-wellness',
-  TELEGRAM_PICK: 'best',
+  TELEGRAM_PICK: 'stream',
   TELEGRAM_MAX_PER_RUN: '3',
   TELEGRAM_MAX_AGE_MIN: '2880',
   TELEGRAM_MAX_PER_THEME: '1',
@@ -357,25 +360,15 @@ const HEALTH_DEFAULTS: Record<string, string> = {
   TELEGRAM_TIMEZONE: 'Asia/Kolkata',
 }
 
-/** Preview what the configured poster would send (nothing is sent). */
-app.get('/v1/telegram/preview', async (c) => {
-  // Public route: never call the (quota-limited) AI takeaway here; only the authenticated /run uses it.
-  const cfg = { ...configFromEnv(envOf(c)), ai: undefined }
-  const { preset, presetCategories, filters } = readQuery(c)
-  const cats = list(c, 'category', 'categories')
-  if (preset || cats) {
-    cfg.categories = cats ?? presetCategories ?? cfg.categories
-    cfg.filters = { ...filters, since: undefined }
-  }
-  if (c.req.query('lang')) cfg.lang = lang(c)
-  cfg.maxPerRun = int(c, 'limit', cfg.maxPerRun, 1, 20)
-  const report = await runPoster(cfg, memoryStore(), { dryRun: true })
-  return c.json({ success: true, data: report })
-})
+/** Picks 3 distinct random human-looking minutes inside 07:01–07:14 (never exact :00 or :15). */
+function pickMorningSlots(rand = Math.random): [number, number, number] {
+  const pick = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1))
+  return [pick(1, 4), pick(6, 9), pick(11, 14)]
+}
 
 /** Public preview for the morning health & wellness channel (nothing is sent). */
 app.get('/v1/telegram/preview-health', async (c) => {
-  const cfg = { ...configFromEnv(channelEnv(envOf(c), 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS)), ai: undefined }
+  const cfg = { ...configFromEnv(channelEnv(envOf(c), 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS, false)), ai: undefined }
   cfg.maxPerRun = int(c, 'limit', cfg.maxPerRun, 1, 20)
   const report = await runPoster(cfg, memoryStore(), { dryRun: true })
   return c.json({ success: true, data: report })
@@ -384,7 +377,7 @@ app.get('/v1/telegram/preview-health', async (c) => {
 /** Renders the top morning health & wellness card as a PNG image (nothing is sent). */
 app.get('/v1/telegram/preview-health-card', async (c) => {
   const { renderArticleCard } = await import('./lib/card.js')
-  const cfg = configFromEnv(channelEnv(envOf(c), 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS))
+  const cfg = configFromEnv(channelEnv(envOf(c), 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS, false))
   const res = await queryNews({
     lang: cfg.lang,
     categories: cfg.categories,
@@ -419,7 +412,58 @@ const makeRunHandler = (getCfg: (env: Record<string, string | undefined>) => Ret
 }
 
 const runHandler = makeRunHandler(configFromEnv, 'inshorts')
-const runHealthHandler = makeRunHandler((env) => configFromEnv(channelEnv(env, 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS)), 'inshorts:health')
+/** Morning health runner: spreads up to 3 cards across random human-looking minutes in 07:00–07:15 IST with zero AI text. */
+const runHealthHandler = async (c: Context) => {
+  const env = envOf(c)
+  const secret = env.CRON_SECRET
+  const auth = c.req.header('authorization') ?? ''
+  if (!secret) throw new HTTPException(503, { message: 'CRON_SECRET is not configured on the server' })
+  if (!safeEqual(auth, `Bearer ${secret}`)) throw new HTTPException(401, { message: 'Unauthorized' })
+
+  const cfg = { ...configFromEnv(channelEnv(env, 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS, false)), ai: undefined }
+  const dryRun = truthy(c.req.query('dry'))
+  const force = truthy(c.req.query('force'))
+  const store = storeFromEnv(env, `inshorts:health:${cfg.chatId ?? 'none'}`) ?? memoryStore()
+  c.header('Cache-Control', 'no-store')
+
+  const clock = localClock(cfg.format.timeZone || 'Asia/Kolkata')
+  const seeded = await store.getFlag(`seeded:${cfg.chatId ?? 'dry'}`)
+  const inWindow = clock.minutes >= 420 && clock.minutes <= 435 // 07:00–07:15 local
+
+  if (!dryRun && !force && seeded && inWindow && store.persistent) {
+    const minNow = clock.minutes - 420
+    const initKey = `slot-init:${clock.day}`
+    const k1 = `slot-m1:${clock.day}`, k2 = `slot-m2:${clock.day}`, k3 = `slot-m3:${clock.day}`
+    let slots: number[]
+    if (!(await store.getFlag(initKey))) {
+      slots = pickMorningSlots()
+      await store.addCount(k1, slots[0])
+      await store.addCount(k2, slots[1])
+      await store.addCount(k3, slots[2])
+      await store.setFlag(initKey)
+    } else {
+      slots = [await store.getCount(k1), await store.getCount(k2), await store.getCount(k3)].filter((n) => n > 0).sort((a, b) => a - b)
+      if (!slots.length) slots = [2, 7, 13]
+    }
+    const fmt = (m: number) => `07:${String(m).padStart(2, '0')} IST`
+    const postedToday = await store.getCount(`health-posts:${clock.day}`)
+    const dueCount = minNow >= 14 ? 3 : slots.filter((m) => minNow >= m).length
+    const room = Math.max(0, Math.min(cfg.maxPerRun, dueCount - postedToday))
+    if (room === 0) {
+      const next = slots.find((m) => m > minNow)
+      return c.json({
+        success: true,
+        data: { dryRun: false, store: store.kind, waiting: true, postedToday, slots: slots.map(fmt), nextSlot: next ? fmt(next) : null, posted: [], skipped: 0, failed: [] },
+      })
+    }
+    const report = await runPoster({ ...cfg, maxPerRun: room, pick: 'stream' }, store, { dryRun: false })
+    if (report.posted.length > 0) await store.addCount(`health-posts:${clock.day}`, report.posted.length)
+    return c.json({ success: report.failed.length === 0, data: { ...report, slots: slots.map(fmt), postedToday: postedToday + report.posted.length } })
+  }
+
+  const report = await runPoster(cfg, store, { dryRun })
+  return c.json({ success: report.failed.length === 0, data: report })
+}
 app.get('/v1/telegram/run', runHandler)
 app.post('/v1/telegram/run', runHandler)
 app.get('/v1/telegram/run-health', runHealthHandler)
