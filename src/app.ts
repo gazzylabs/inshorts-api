@@ -366,6 +366,22 @@ function pickMorningSlots(rand = Math.random): [number, number, number] {
   return [pick(1, 4), pick(6, 9), pick(11, 14)]
 }
 
+/** Preview what the configured poster would send (nothing is sent). */
+app.get('/v1/telegram/preview', async (c) => {
+  // Public route: never call the (quota-limited) AI takeaway here; only the authenticated /run uses it.
+  const cfg = { ...configFromEnv(envOf(c)), ai: undefined }
+  const { preset, presetCategories, filters } = readQuery(c)
+  const cats = list(c, 'category', 'categories')
+  if (preset || cats) {
+    cfg.categories = cats ?? presetCategories ?? cfg.categories
+    cfg.filters = { ...filters, since: undefined }
+  }
+  if (c.req.query('lang')) cfg.lang = lang(c)
+  cfg.maxPerRun = int(c, 'limit', cfg.maxPerRun, 1, 20)
+  const report = await runPoster(cfg, memoryStore(), { dryRun: true })
+  return c.json({ success: true, data: report })
+})
+
 /** Public preview for the morning health & wellness channel (nothing is sent). */
 app.get('/v1/telegram/preview-health', async (c) => {
   const cfg = { ...configFromEnv(channelEnv(envOf(c), 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS, false)), ai: undefined }
