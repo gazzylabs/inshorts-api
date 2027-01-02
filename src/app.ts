@@ -360,10 +360,14 @@ const HEALTH_DEFAULTS: Record<string, string> = {
   TELEGRAM_TIMEZONE: 'Asia/Kolkata',
 }
 
-/** Picks 3 distinct random human-looking minutes inside 07:01–07:14 (never exact :00 or :15). */
+/** Picks 3 distinct random minutes uniformly across 07:01–07:14 (never exact :00 or :15, never fixed buckets). */
 function pickMorningSlots(rand = Math.random): [number, number, number] {
-  const pick = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1))
-  return [pick(1, 4), pick(6, 9), pick(11, 14)]
+  const pool = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[pool[i], pool[j]] = [pool[j], pool[i]]
+  }
+  return [pool[0], pool[1], pool[2]].sort((a, b) => a - b) as [number, number, number]
 }
 
 /** Preview what the configured poster would send (nothing is sent). */
@@ -428,13 +432,13 @@ const makeRunHandler = (getCfg: (env: Record<string, string | undefined>) => Ret
 }
 
 const runHandler = makeRunHandler(configFromEnv, 'inshorts')
-/** Morning health runner: spreads up to 3 cards across random human-looking minutes in 07:00–07:15 IST with zero AI text. */
+/** Morning health runner: spreads up to 3 cards across 3 uniformly random minutes in 07:01–07:14 IST with zero AI text. */
 const runHealthHandler = async (c: Context) => {
   const env = envOf(c)
-  const secret = env.CRON_SECRET
+  const validSecrets = [env.HEALTH_CRON_SECRET, env.CRON_SECRET].filter((s): s is string => !!s)
   const auth = c.req.header('authorization') ?? ''
-  if (!secret) throw new HTTPException(503, { message: 'CRON_SECRET is not configured on the server' })
-  if (!safeEqual(auth, `Bearer ${secret}`)) throw new HTTPException(401, { message: 'Unauthorized' })
+  if (!validSecrets.length) throw new HTTPException(503, { message: 'HEALTH_CRON_SECRET / CRON_SECRET is not configured on the server' })
+  if (!validSecrets.some((s) => safeEqual(auth, `Bearer ${s}`))) throw new HTTPException(401, { message: 'Unauthorized' })
 
   const cfg = { ...configFromEnv(channelEnv(env, 'HEALTH_TELEGRAM_', HEALTH_DEFAULTS, false)), ai: undefined }
   const dryRun = truthy(c.req.query('dry'))
@@ -452,14 +456,30 @@ const runHealthHandler = async (c: Context) => {
     const k1 = `slot-m1:${clock.day}`, k2 = `slot-m2:${clock.day}`, k3 = `slot-m3:${clock.day}`
     let slots: number[]
     if (!(await store.getFlag(initKey))) {
-      slots = pickMorningSlots()
-      await store.addCount(k1, slots[0])
-      await store.addCount(k2, slots[1])
-      await store.addCount(k3, slots[2])
-      await store.setFlag(initKey)
+      const gotLock = store.lock ? await store.lock(`slot-lock:${clock.day}`, 15) : true
+      if (gotLock) {
+        try {
+          if (!(await store.getFlag(initKey))) {
+            slots = pickMorningSlots()
+            await store.addCount(k1, slots[0])
+            await store.addCount(k2, slots[1])
+            await store.addCount(k3, slots[2])
+            await store.setFlag(initKey)
+          } else {
+            slots = [await store.getCount(k1), await store.getCount(k2), await store.getCount(k3)].filter((n) => n > 0).sort((a, b) => a - b)
+          }
+        } finally {
+          await store.unlock?.(`slot-lock:${clock.day}`).catch(() => {})
+        }
+      } else {
+        slots = [await store.getCount(k1), await store.getCount(k2), await store.getCount(k3)].filter((n) => n > 0).sort((a, b) => a - b)
+        if (!slots.length) {
+          return c.json({ success: true, data: { dryRun: false, store: store.kind, waiting: true, posted: [], skipped: 0, failed: [] } })
+        }
+      }
     } else {
       slots = [await store.getCount(k1), await store.getCount(k2), await store.getCount(k3)].filter((n) => n > 0).sort((a, b) => a - b)
-      if (!slots.length) slots = [2, 7, 13]
+      if (!slots.length) slots = pickMorningSlots()
     }
     const fmt = (m: number) => `07:${String(m).padStart(2, '0')} IST`
     const postedToday = await store.getCount(`health-posts:${clock.day}`)
