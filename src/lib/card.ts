@@ -10,16 +10,25 @@ import type { Article } from './types.js'
 /**
  * Renders a dark-mode Inshorts card PNG matching real Android screenshots:
  * - Official Inshorts squircle icon (assets/inshorts-icon.png)
- * - Real Roboto Light (300) body / Medium (500) headline / Bold (700) wordmark
- * - True floating stadium pills (inshorts + save/share) composited 50/50 across the photo seam via sharp
- * - Compact 1080×1640–1700 proportion so Telegram's 1280px preview keeps sharp ~830px text width
+ * - Real Roboto Regular (400) body / Medium (500) headline & wordmark (matches real ~16-17% ink density so Telegram JPEG stays crisp on zoom)
+ * - 2× supersampled Satori/Resvg rendering downsampled via Lanczos3 for razor-clean edges & typography
+ * - Pixel-matched floating stadium pills (inshorts left, larger save+share right) + subtle top-right ••• menu circle
+ * - Compact 1080×1640–1740 proportion so Telegram's 1280px preview keeps sharp ~800–830px text width
  */
 const CARD_WIDTH = 1080
+const RENDER_SCALE = 2
 const PAD_LEFT = 36
 const PAD_RIGHT = 40
-const PILL_HEIGHT = 76
-const PILL_HALF = PILL_HEIGHT / 2
-const PILL_INSET = 16
+const FOOTER_PAD_LEFT = 62
+const LEFT_PILL_W = 240
+const LEFT_PILL_H = 74
+const LEFT_PILL_INSET = 20
+const RIGHT_PILL_W = 230
+const RIGHT_PILL_H = 96
+const RIGHT_PILL_INSET = 10
+const MENU_BTN_SIZE = 68
+const MENU_BTN_TOP = 29
+const MENU_BTN_RIGHT = 26
 
 let assetCache: { light: Buffer; regular: Buffer; medium: Buffer; bold: Buffer; iconDataUrl: string } | null = null
 
@@ -125,16 +134,17 @@ async function renderSatoriPng(node: VNode, width: number, height: number, fonts
       { name: 'Roboto', data: fonts.bold, weight: 700, style: 'normal' },
     ],
   })
-  return Buffer.from(new Resvg(svg, { fitTo: { mode: 'width', value: width } }).render().asPng())
+  const hiRes = Buffer.from(new Resvg(svg, { fitTo: { mode: 'width', value: width * RENDER_SCALE } }).render().asPng())
+  return sharp(hiRes).resize(width, height, { kernel: 'lanczos3' }).png().toBuffer()
 }
 
 async function blurredBottomStrip(rawBuffer: Buffer | null, width: number, height: number): Promise<string | null> {
   if (!rawBuffer) return null
   try {
     const png = await sharp(rawBuffer)
-      .resize(width, height, { fit: 'cover', position: 'center' })
-      .blur(58)
-      .modulate({ brightness: 0.28, saturation: 0.9 })
+      .resize(width, height, { fit: 'cover', position: 'center', kernel: 'lanczos3' })
+      .blur(48)
+      .modulate({ brightness: 0.36, saturation: 1.05 })
       .png()
       .toBuffer()
     return `data:image/png;base64,${png.toString('base64')}`
@@ -159,13 +169,14 @@ const h = (type: string, props: Record<string, unknown>, ...children: (VNode | s
 })
 
 function bookmarkIconSvg(): VNode {
+  // Matches real Inshorts Android outline bookmark (wider silhouette, rounded shoulders, shallow V-notch, thicker stroke)
   return h(
     'svg',
-    { width: '36', height: '36', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
+    { width: '36', height: '42', viewBox: '0 0 24 28', fill: 'none', style: { display: 'flex' } },
     h('path', {
-      d: 'M6 4a1.8 1.8 0 0 1 1.8-1.8h8.4A1.8 1.8 0 0 1 18 4v17.2l-6-4.2-6 4.2V4z',
-      stroke: '#C9CDD2',
-      strokeWidth: '2.2',
+      d: 'M4.5 5.2A2.7 2.7 0 0 1 7.2 2.5h9.6a2.7 2.7 0 0 1 2.7 2.7v19.8l-7.5-4.7-7.5 4.7V5.2z',
+      stroke: '#C8CCD1',
+      strokeWidth: '2.55',
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
     }),
@@ -173,13 +184,25 @@ function bookmarkIconSvg(): VNode {
 }
 
 function shareIconSvg(): VNode {
+  // Matches real Inshorts Android share icon (larger rings, tighter triangle, short connectors meeting ring edges)
   return h(
     'svg',
-    { width: '36', height: '36', viewBox: '0 0 24 24', fill: 'none', style: { display: 'flex' } },
-    h('circle', { cx: '18', cy: '5.5', r: '2.85', stroke: '#C9CDD2', strokeWidth: '2.2' }),
-    h('circle', { cx: '6', cy: '12', r: '2.85', stroke: '#C9CDD2', strokeWidth: '2.2' }),
-    h('circle', { cx: '18', cy: '18.5', r: '2.85', stroke: '#C9CDD2', strokeWidth: '2.2' }),
-    h('path', { d: 'M8.5 10.7l7-3.9M8.5 13.3l7 3.9', stroke: '#C9CDD2', strokeWidth: '2.2', strokeLinecap: 'round' }),
+    { width: '40', height: '44', viewBox: '0 0 24 26', fill: 'none', style: { display: 'flex' } },
+    h('circle', { cx: '18.2', cy: '5.2', r: '3.2', stroke: '#C8CCD1', strokeWidth: '2.55' }),
+    h('circle', { cx: '5.8', cy: '13', r: '3.2', stroke: '#C8CCD1', strokeWidth: '2.55' }),
+    h('circle', { cx: '18.2', cy: '20.8', r: '3.2', stroke: '#C8CCD1', strokeWidth: '2.55' }),
+    h('path', { d: 'M8.6 11.2l6.8-4.2M8.6 14.8l6.8 4.2', stroke: '#C8CCD1', strokeWidth: '2.55', strokeLinecap: 'round' }),
+  )
+}
+
+function menuDotsSvg(): VNode {
+  return h(
+    'svg',
+    { width: `${MENU_BTN_SIZE}`, height: `${MENU_BTN_SIZE}`, viewBox: '0 0 68 68', fill: 'none', style: { display: 'flex' } },
+    h('circle', { cx: '34', cy: '34', r: '33', fill: 'rgba(0,0,0,0.34)' }),
+    h('circle', { cx: '20', cy: '34', r: '3.9', fill: '#FFFFFF' }),
+    h('circle', { cx: '34', cy: '34', r: '3.9', fill: '#FFFFFF' }),
+    h('circle', { cx: '48', cy: '34', r: '3.9', fill: '#FFFFFF' }),
   )
 }
 
@@ -205,14 +228,14 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
   const bodyLineHeight = 1.48
 
   const titleLines = estimateLines(titleText, 38)
-  const bodyLines = estimateLines(bodyText, 44)
-  const bottomLines = hasBottom ? estimateLines(bottomText, 48) : 0
+  const bodyLines = estimateLines(bodyText, 45)
+  const bottomLines = hasBottom ? estimateLines(bottomText, 46) : 0
 
-  // Leave lower half of floating seam pill (38px) + 26px clean breathing room before headline
-  const topPad = PILL_HALF + 26
+  // Leave lower half of taller right pill (48px) + 20px breathing room before headline
+  const topPad = RIGHT_PILL_H / 2 + 20
   const titleToBodyGap = 18
   const bodyToBylineGap = 28
-  const bottomPad = hasBottom ? 44 : 52
+  const bottomPad = hasBottom ? 42 : 50
 
   const bodySectionHeight = Math.ceil(
     topPad +
@@ -222,18 +245,27 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
       (byline ? bodyToBylineGap + 38 : 0) +
       bottomPad,
   )
-  const bottomStripHeight = hasBottom ? Math.max(166, 98 + bottomLines * 46) : 0
+  const bottomStripHeight = hasBottom ? Math.max(170, 102 + bottomLines * 46) : 0
   const lowerHeight = bodySectionHeight + bottomStripHeight
   const totalHeight = imageHeight + lowerHeight
 
-  // 1. Top photo buffer (any input format including WebP/AVIF handled cleanly by sharp)
-  const photoBuf = img
-    ? await sharp(img.rawBuffer).flatten({ background: '#11161d' }).resize(CARD_WIDTH, imageHeight, { fit: 'cover', position: 'center' }).png().toBuffer()
-    : await sharp({
-        create: { width: CARD_WIDTH, height: imageHeight, channels: 4, background: { r: 17, g: 22, b: 29, alpha: 1 } },
-      })
-        .png()
-        .toBuffer()
+  // 1. Top photo buffer (any input format including WebP/AVIF handled cleanly by sharp; mild sharpen if upscaled)
+  let photoBuf: Buffer
+  if (img) {
+    let pipe = sharp(img.rawBuffer)
+      .flatten({ background: '#11161d' })
+      .resize(CARD_WIDTH, imageHeight, { fit: 'cover', position: 'center', kernel: 'lanczos3' })
+    if (img.width && img.width < CARD_WIDTH) {
+      pipe = pipe.sharpen({ sigma: 0.85, m1: 0.8, m2: 1.5 })
+    }
+    photoBuf = await pipe.png().toBuffer()
+  } else {
+    photoBuf = await sharp({
+      create: { width: CARD_WIDTH, height: imageHeight, channels: 4, background: { r: 17, g: 22, b: 29, alpha: 1 } },
+    })
+      .png()
+      .toBuffer()
+  }
 
   // 2. Lower text body + optional blurred footer
   const bottomBgUrl = hasBottom ? await blurredBottomStrip(img?.rawBuffer ?? null, CARD_WIDTH, bottomStripHeight) : null
@@ -280,9 +312,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         {
           style: {
             width: `${contentWidth}px`,
-            color: '#D2D5DA',
+            color: '#DFE2E6',
             fontSize: `${bodyFontSize}px`,
-            fontWeight: 300,
+            fontWeight: 400,
             lineHeight: bodyLineHeight,
             marginTop: `${titleToBodyGap}px`,
           },
@@ -295,9 +327,9 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             {
               style: {
                 width: `${contentWidth}px`,
-                color: '#92979F',
-                fontSize: '31px',
-                fontWeight: 300,
+                color: '#9EA3AB',
+                fontSize: '30px',
+                fontWeight: 400,
                 marginTop: `${bodyToBylineGap}px`,
               },
             },
@@ -346,75 +378,88 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                 position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
-                padding: `0px ${PAD_RIGHT}px 0px ${PAD_LEFT}px`,
-                gap: '10px',
+                padding: `8px ${PAD_RIGHT}px 0px ${FOOTER_PAD_LEFT}px`,
+                gap: '8px',
               },
             },
-            h('div', { style: { width: `${contentWidth}px`, color: '#ECEEEF', fontSize: '39px', fontWeight: 400, lineHeight: 1.24 } }, bottomText),
-            h('div', { style: { width: `${contentWidth}px`, color: '#BAC0C7', fontSize: '35px', fontWeight: 300, lineHeight: 1.24 } }, 'Tap to know more'),
+            h('div', { style: { width: `${CARD_WIDTH - FOOTER_PAD_LEFT - PAD_RIGHT}px`, color: '#E4E7EA', fontSize: '39px', fontWeight: 400, lineHeight: 1.22 } }, bottomText),
+            h('div', { style: { width: `${CARD_WIDTH - FOOTER_PAD_LEFT - PAD_RIGHT}px`, color: '#C2C7CE', fontSize: '35px', fontWeight: 300, lineHeight: 1.22 } }, 'Tap to know more'),
           ),
         )
       : null,
   )
 
-  // 3. Two true floating stadium pills (transparent corners, 50/50 centered on seam via sharp.composite)
-  const leftPillW = useInshortsMark ? 270 : Math.min(340, Math.max(200, 96 + pillLabel.length * 19))
+  // 3. Pixel-matched floating stadium pills + top-right ••• menu circle (2× supersampled, composited via sharp)
+  // Note: Satori uses CSS box-sizing: content-box, so never add padding onto the fixed outer width.
+  const leftPillW = useInshortsMark ? LEFT_PILL_W : Math.min(340, Math.max(200, 96 + pillLabel.length * 19))
   const leftPillNode = h(
     'div',
     {
       style: {
         width: `${leftPillW}px`,
-        height: `${PILL_HEIGHT}px`,
+        height: `${LEFT_PILL_H}px`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: '#000000',
-        borderRadius: `${PILL_HALF}px`,
-        gap: '13px',
+        borderRadius: `${LEFT_PILL_H / 2}px`,
+        gap: '12px',
         fontFamily: 'Roboto',
       },
     },
     useInshortsMark
-      ? h('img', { src: assets.iconDataUrl, width: 44, height: 44, style: { width: '44px', height: '44px', display: 'flex' } })
+      ? h('img', { src: assets.iconDataUrl, width: 42, height: 42, style: { width: '42px', height: '42px', display: 'flex' } })
       : h('div', { style: { width: '14px', height: '14px', borderRadius: '4px', backgroundColor: '#E83E34', display: 'flex' } }),
-    h('div', { style: { color: '#FFFFFF', fontSize: '37px', fontWeight: 700, letterSpacing: '-0.015em', display: 'flex', paddingBottom: '2px' } }, pillLabel),
+    h('div', { style: { color: '#F5F6F7', fontSize: '38px', fontWeight: 500, letterSpacing: '-0.015em', display: 'flex', paddingBottom: '3px' } }, pillLabel),
   )
 
-  const rightPillW = 204
   const rightPillNode = h(
     'div',
     {
       style: {
-        width: `${rightPillW}px`,
-        height: `${PILL_HEIGHT}px`,
+        width: `${RIGHT_PILL_W}px`,
+        height: `${RIGHT_PILL_H}px`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: '#000000',
-        borderRadius: `${PILL_HALF}px`,
-        gap: '46px',
+        borderRadius: `${RIGHT_PILL_H / 2}px`,
+        gap: '54px',
       },
     },
     bookmarkIconSvg(),
     shareIconSvg(),
   )
 
-  const [lowerBuf, leftPillBuf, rightPillBuf] = await Promise.all([
+  const menuBtnNode = h(
+    'div',
+    {
+      style: {
+        width: `${MENU_BTN_SIZE}px`,
+        height: `${MENU_BTN_SIZE}px`,
+        display: 'flex',
+      },
+    },
+    menuDotsSvg(),
+  )
+
+  const [lowerBuf, leftPillBuf, rightPillBuf, menuBtnBuf] = await Promise.all([
     renderSatoriPng(lowerNode, CARD_WIDTH, lowerHeight, assets),
-    renderSatoriPng(leftPillNode, leftPillW, PILL_HEIGHT, assets),
-    renderSatoriPng(rightPillNode, rightPillW, PILL_HEIGHT, assets),
+    renderSatoriPng(leftPillNode, leftPillW, LEFT_PILL_H, assets),
+    renderSatoriPng(rightPillNode, RIGHT_PILL_W, RIGHT_PILL_H, assets),
+    renderSatoriPng(menuBtnNode, MENU_BTN_SIZE, MENU_BTN_SIZE, assets),
   ])
 
-  const pillTop = imageHeight - PILL_HALF
   return sharp({
     create: { width: CARD_WIDTH, height: totalHeight, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } },
   })
     .composite([
       { input: photoBuf, left: 0, top: 0 },
+      { input: menuBtnBuf, left: CARD_WIDTH - MENU_BTN_RIGHT - MENU_BTN_SIZE, top: MENU_BTN_TOP },
       { input: lowerBuf, left: 0, top: imageHeight },
-      { input: leftPillBuf, left: PILL_INSET, top: pillTop },
-      { input: rightPillBuf, left: CARD_WIDTH - PILL_INSET - rightPillW, top: pillTop },
+      { input: leftPillBuf, left: LEFT_PILL_INSET, top: imageHeight - Math.round(LEFT_PILL_H / 2) },
+      { input: rightPillBuf, left: CARD_WIDTH - RIGHT_PILL_INSET - RIGHT_PILL_W, top: imageHeight - Math.round(RIGHT_PILL_H / 2) },
     ])
-    .png()
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
     .toBuffer()
 }
