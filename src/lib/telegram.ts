@@ -321,7 +321,7 @@ async function runPosterUnlocked(cfg: PosterConfig, store: Store, opts: { dryRun
       // window mode always (since is set), oldest first so the channel reads chronologically
       filters: { ...cfg.filters, since: cutoff },
       sort: 'oldest',
-      scan: 40,
+      scan: cfg.maxAgeMinutes > 2880 ? 80 : 40,
     })
   } catch (err) {
     throw new Error(`Could not load any stories: ${(err as Error).message}`)
