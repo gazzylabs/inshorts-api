@@ -196,7 +196,7 @@ export const PRESETS: Record<string, Preset> = {
         'crash diet', 'calorie', 'sugar', 'blood sugar', 'glucose', 'ultra-processed', 'upf', 'upfs', 'junk food', 'obesity',
         'weight loss', 'habit', 'winter habit', 'daily target', 'alcohol', 'drinker', 'light drinker', 'tea vs coffee',
         'yoga', 'yoga pose', 'asana', 'mudra', 'meditation', 'calmness', 'focus', 'mental peace', 'mental wellbeing',
-        'screen time', 'using screens', 'smartphone', 'tech neck', 'eating disorder', 'stiffness', 'heel pain', 'plantar fasciitis',
+        'screen time', 'using screens', 'using smartphones', 'tech neck', 'eating disorder', 'stiffness', 'heel pain', 'plantar fasciitis',
         'skin barrier', 'glass skin', 'laser treatment', 'thirst', 'rehydration',
         // human biology, discoveries & studies
         'human body', 'human heart', 'brain', 'brain age', 'memory', 'cognitive', 'cognition', 'alzheimer', 'dementia',
@@ -269,7 +269,7 @@ export const PRESETS: Record<string, Preset> = {
         'calorie', 'sugar', 'blood sugar', 'glucose', 'ultra-processed', 'upf', 'upfs', 'junk food', 'obesity', 'weight loss',
         'metabolism', 'tea vs coffee', 'mental health', 'stress', 'anxiety', 'depression', 'feel sad', 'mudra', 'meditation',
         'calmness', 'focus', 'cognition', 'mental peace', 'mental wellbeing', 'mindfulness', 'screen time', 'using screens',
-        'smartphone', 'eating disorder', 'fertility', 'ovulation', 'conceive', 'skin barrier', 'glass skin',
+        'using smartphones', 'eating disorder', 'fertility', 'ovulation', 'conceive', 'skin barrier', 'glass skin',
       ],
     },
   },
