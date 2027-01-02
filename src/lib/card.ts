@@ -17,15 +17,16 @@ import type { Article } from './types.js'
  */
 const CARD_WIDTH = 1080
 const RENDER_SCALE = 2
-const PAD_LEFT = 36
-const PAD_RIGHT = 40
+const CARD_TOP_RADIUS = 28
+const PAD_LEFT = 51
+const PAD_RIGHT = 52
 const FOOTER_PAD_LEFT = 62
-const LEFT_PILL_W = 240
+const LEFT_PILL_W = 238
 const LEFT_PILL_H = 74
 const LEFT_PILL_INSET = 20
 const RIGHT_PILL_W = 230
 const RIGHT_PILL_H = 96
-const RIGHT_PILL_INSET = 10
+const RIGHT_PILL_INSET = 0
 const MENU_BTN_SIZE = 68
 const MENU_BTN_TOP = 29
 const MENU_BTN_RIGHT = 26
@@ -222,50 +223,58 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
   const bottomText = hasBottom ? a.subtitle!.trim() : ''
 
   const contentWidth = CARD_WIDTH - PAD_LEFT - PAD_RIGHT
-  const titleFontSize = 52
-  const titleLineHeight = 1.26
-  const bodyFontSize = 44
-  const bodyLineHeight = 1.48
+  const titleFontSize = 51
+  const titleLineHeight = 1.314 // exact 67px pitch matching real Inshorts screenshots
+  const bodyFontSize = 47
+  const bodyLineHeight = 1.468 // exact 69px pitch matching real Inshorts screenshots
 
   const titleLines = estimateLines(titleText, 38)
-  const bodyLines = estimateLines(bodyText, 45)
-  const bottomLines = hasBottom ? estimateLines(bottomText, 46) : 0
+  const bodyLines = estimateLines(bodyText, 43)
+  const bottomLines = hasBottom ? estimateLines(bottomText, 45) : 0
 
-  // Leave lower half of taller right pill (48px) + 20px breathing room before headline
-  const topPad = RIGHT_PILL_H / 2 + 20
-  const titleToBodyGap = 18
-  const bodyToBylineGap = 28
-  const bottomPad = hasBottom ? 42 : 50
+  // Exact measured vertical rhythm from real Android Inshorts screenshots (normalized to 1080px width):
+  // seam → headline cap-top = 69px | headline → body pitch = 74px | body pitch = 69px | last body → byline gap = 50px
+  const topPad = 56
+  const titleToBodyGap = 6
+  const bodyToBylineGap = 32
+  const bottomPad = hasBottom ? 52 : 58
 
   const bodySectionHeight = Math.ceil(
     topPad +
       titleLines * titleFontSize * titleLineHeight +
       titleToBodyGap +
       bodyLines * bodyFontSize * bodyLineHeight +
-      (byline ? bodyToBylineGap + 38 : 0) +
+      (byline ? bodyToBylineGap + 40 : 0) +
       bottomPad,
   )
-  const bottomStripHeight = hasBottom ? Math.max(170, 102 + bottomLines * 46) : 0
+  const bottomStripHeight = hasBottom ? Math.max(186, 128 + bottomLines * 50) : 0
   const lowerHeight = bodySectionHeight + bottomStripHeight
   const totalHeight = imageHeight + lowerHeight
 
-  // 1. Top photo buffer (any input format including WebP/AVIF handled cleanly by sharp; mild sharpen if upscaled)
-  let photoBuf: Buffer
+  // 1. Top photo buffer with authentic rounded top corners (bottom stays square flush against seam)
+  let photoPipe: ReturnType<typeof sharp>
   if (img) {
-    let pipe = sharp(img.rawBuffer)
+    photoPipe = sharp(img.rawBuffer)
       .flatten({ background: '#11161d' })
       .resize(CARD_WIDTH, imageHeight, { fit: 'cover', position: 'center', kernel: 'lanczos3' })
     if (img.width && img.width < CARD_WIDTH) {
-      pipe = pipe.sharpen({ sigma: 0.85, m1: 0.8, m2: 1.5 })
+      photoPipe = photoPipe.sharpen({ sigma: 0.85, m1: 0.8, m2: 1.5 })
     }
-    photoBuf = await pipe.png().toBuffer()
   } else {
-    photoBuf = await sharp({
+    photoPipe = sharp({
       create: { width: CARD_WIDTH, height: imageHeight, channels: 4, background: { r: 17, g: 22, b: 29, alpha: 1 } },
     })
-      .png()
-      .toBuffer()
   }
+  const roundedTopMask = Buffer.from(
+    `<svg width="${CARD_WIDTH}" height="${imageHeight}" xmlns="http://www.w3.org/2000/svg">` +
+      `<path d="M0,${CARD_TOP_RADIUS} Q0,0 ${CARD_TOP_RADIUS},0 L${CARD_WIDTH - CARD_TOP_RADIUS},0 Q${CARD_WIDTH},0 ${CARD_WIDTH},${CARD_TOP_RADIUS} L${CARD_WIDTH},${imageHeight} L0,${imageHeight} Z" fill="#fff"/>` +
+      `</svg>`,
+  )
+  const photoBuf = await photoPipe
+    .ensureAlpha()
+    .composite([{ input: roundedTopMask, blend: 'dest-in' }])
+    .png()
+    .toBuffer()
 
   // 2. Lower text body + optional blurred footer
   const bottomBgUrl = hasBottom ? await blurredBottomStrip(img?.rawBuffer ?? null, CARD_WIDTH, bottomStripHeight) : null
@@ -285,8 +294,8 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
       'div',
       {
         style: {
-          width: `${CARD_WIDTH}px`,
-          height: `${bodySectionHeight}px`,
+          width: `${contentWidth}px`,
+          height: `${bodySectionHeight - topPad - bottomPad}px`,
           display: 'flex',
           flexDirection: 'column',
           padding: `${topPad}px ${PAD_RIGHT}px ${bottomPad}px ${PAD_LEFT}px`,
@@ -298,7 +307,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         {
           style: {
             width: `${contentWidth}px`,
-            color: '#FFFFFF',
+            color: '#F2F3F4',
             fontSize: `${titleFontSize}px`,
             fontWeight: 500,
             lineHeight: titleLineHeight,
@@ -312,7 +321,7 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
         {
           style: {
             width: `${contentWidth}px`,
-            color: '#DFE2E6',
+            color: '#C9CCD1',
             fontSize: `${bodyFontSize}px`,
             fontWeight: 400,
             lineHeight: bodyLineHeight,
@@ -327,8 +336,8 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
             {
               style: {
                 width: `${contentWidth}px`,
-                color: '#9EA3AB',
-                fontSize: '30px',
+                color: '#7D8289',
+                fontSize: '31px',
                 fontWeight: 400,
                 marginTop: `${bodyToBylineGap}px`,
               },
@@ -378,12 +387,15 @@ export async function renderArticleCard(a: Article, opts: CardOptions = {}): Pro
                 position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
-                padding: `8px ${PAD_RIGHT}px 0px ${FOOTER_PAD_LEFT}px`,
-                gap: '8px',
+                justifyContent: 'flex-start',
+                width: `${CARD_WIDTH - FOOTER_PAD_LEFT - PAD_RIGHT}px`,
+                height: `${bottomStripHeight - 52}px`,
+                padding: `52px ${PAD_RIGHT}px 0px ${FOOTER_PAD_LEFT}px`,
+                gap: '12px',
               },
             },
-            h('div', { style: { width: `${CARD_WIDTH - FOOTER_PAD_LEFT - PAD_RIGHT}px`, color: '#E4E7EA', fontSize: '39px', fontWeight: 400, lineHeight: 1.22 } }, bottomText),
-            h('div', { style: { width: `${CARD_WIDTH - FOOTER_PAD_LEFT - PAD_RIGHT}px`, color: '#C2C7CE', fontSize: '35px', fontWeight: 300, lineHeight: 1.22 } }, 'Tap to know more'),
+            h('div', { style: { width: `${CARD_WIDTH - FOOTER_PAD_LEFT - PAD_RIGHT}px`, color: '#D5D8DC', fontSize: '39px', fontWeight: 400, lineHeight: 1.2 } }, bottomText),
+            h('div', { style: { width: `${CARD_WIDTH - FOOTER_PAD_LEFT - PAD_RIGHT}px`, color: '#B0B5BC', fontSize: '35px', fontWeight: 300, lineHeight: 1.2 } }, 'Tap to know more'),
           ),
         )
       : null,
